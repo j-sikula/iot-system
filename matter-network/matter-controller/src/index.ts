@@ -48,6 +48,15 @@ async function main() {
 
     startWebServer(serverNode, 3000);
 
+     const shutdown = async () => {
+        
+        await serverNode.close();
+        process.exit(0);
+    };
+
+    process.on("SIGINT", shutdown);
+    process.on("SIGTERM", shutdown);
+
 }
 
 main().catch(error => {
