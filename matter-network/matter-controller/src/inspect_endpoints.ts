@@ -1,0 +1,38 @@
+import { ClientNode, Endpoint, ServerNode } from "@matter/main";
+import {
+    BasicInformationClient,
+    BridgedDeviceBasicInformationClient,
+    DescriptorClient,
+    FixedLabelClient,
+    UserLabelClient,
+} from "@matter/main/behaviors";
+
+export function inspectNode(peer: ClientNode) {
+    const basicInfo = peer.maybeStateOf(BasicInformationClient);
+    console.log("Node:", basicInfo?.nodeLabel ?? basicInfo?.productName, "UUID:", basicInfo?.uniqueId);
+
+    // Recursively walk all child endpoints (handles both simple and bridged/composed devices)
+    const walkEndpoints = (endpoint: Endpoint) => {
+        const number = endpoint.number;
+        const bridgedLabel = endpoint.maybeStateOf(BridgedDeviceBasicInformationClient)?.nodeLabel;
+        const userLabels = endpoint.maybeStateOf(UserLabelClient)?.labelList;
+        const fixedLabels = endpoint.maybeStateOf(FixedLabelClient)?.labelList;
+        const deviceTypes = endpoint.maybeStateOf(DescriptorClient)?.deviceTypeList;
+
+        console.log({
+            endpointNumber: number,
+            bridgedLabel,
+            userLabels,
+            fixedLabels,
+            deviceTypes, // Array of { deviceType: number, revision: number }
+        });
+
+        for (const child of endpoint.parts) {
+            walkEndpoints(child);
+        }
+    };
+
+    for (const ep of peer.parts) {
+        walkEndpoints(ep);
+    }
+}

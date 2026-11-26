@@ -57,16 +57,16 @@ export async function setupGlobalBridge(serverNode: ServerNode, mqttPassword: st
                 (o, n) => ((o[n] = state[n]), o), {}
             ) ?? state;
 
-            const deviceUUID = peer.maybeStateOf(BasicInformationClient)?.uniqueId;
-            // 3. Fallback to nodeId if the device is Matter 1.0-1.3 and doesn't expose uniqueId
+        
             const nodeId = peer.state.commissioning.peerAddress?.nodeId;
-            if (!deviceUUID && !nodeId) {
+            if (!nodeId) {
+                console.warn("Peer nodeId is undefined, skipping telemetry publish.");
                 return;
             }
                
 
             const payload: Record<string, any> = {
-                device_id: `${fabricId}-${deviceUUID ?? nodeId?.toString(16)}`,
+                device_id: `${fabricId}-${nodeId?.toString(16)}`,
                 timestamp_unix: unixTimestamp(new Date()), // Unix timestamp in seconds
             };
 

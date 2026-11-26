@@ -1,6 +1,6 @@
 import express from "express";
 import { ServerNode } from "@matter/node";
-import { ManualPairingCodeCodec } from "@matter/main/types";
+import { ManualPairingCodeCodec, NodeId } from "@matter/main/types";
 import { GeneralCommissioning } from "@matter/main/clusters";
 import { FabricAuthority } from "@matter/protocol";
 import { BasicInformationClient } from "@matter/node/behaviors";
@@ -15,7 +15,11 @@ async function commissionSensor(serverNode: ServerNode, passcode: number, shortD
         throw new Error("Invalid pairing code: missing short discriminator.");
     }
 
+    // Generate a custom Node ID for the new device, as based on the current timestamp and a random component it is unlikely to collide with existing Node IDs in the network.
+    const customNodeId = (BigInt(Date.now()) << 21n) | BigInt(Math.floor(Math.random() * 0x200000));
+
     const peer = await serverNode.peers.commission({
+        nodeId: NodeId(customNodeId),
         passcode: passcode,
         shortDiscriminator: shortDiscriminator,
         discoveryCapabilities: { ble: true, onIpNetwork: true },
@@ -33,16 +37,9 @@ async function commissionSensor(serverNode: ServerNode, passcode: number, shortD
 
     // 1. Compressed Fabric ID (8-byte Uint8Array -> 16-char hex string)
     const globalFabricId = fabric.config.globalId;
-
-    // 2. Read BasicInformation.uniqueId (populated automatically with autoSubscribe: true)
-    const basicInfo = peer.maybeStateOf(BasicInformationClient);
-    const uniqueId = basicInfo?.uniqueId;
-
-    // 3. Fallback to nodeId if the device is Matter 1.0-1.3 and doesn't expose uniqueId
     const nodeId = peer.state.commissioning.peerAddress?.nodeId;
-    const deviceUuid = `${globalFabricId}-${uniqueId ?? nodeId?.toString(16)}`;
 
-    return { deviceUuid, nodeUUID: uniqueId ?? nodeId, fabricUUID: globalFabricId };
+    return { nodeUUID: nodeId, fabricUUID: globalFabricId };
 }
 
 export function startWebServer(serverNode: ServerNode, port: number = 3000) {
@@ -157,11 +154,13 @@ export function startWebServer(serverNode: ServerNode, port: number = 3000) {
 
             const pairingData = ManualPairingCodeCodec.decode(pairingCode);
 
-            const { deviceUuid, nodeUUID, fabricUUID } = await commissionSensor(
+            const { nodeUUID, fabricUUID } = await commissionSensor(
                 serverNode,
                 pairingData.passcode,
                 pairingData.shortDiscriminator
             );
+
+            const deviceUuid = `${fabricUUID}-${nodeUUID?.toString(16)}`;
 
             console.log(`Paired Device UUID: ${deviceUuid}`);
 
