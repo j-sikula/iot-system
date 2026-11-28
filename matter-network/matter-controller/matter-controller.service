@@ -8,6 +8,7 @@ Type=simple
 User=admin
 WorkingDirectory=/home/admin/iot-system/matter-network/matter-controller
 Environment="PATH=usr/bin:/usr/local/bin:/usr/bin:/bin"
+ExecStartPre=+/usr/bin/hciconfig hci0 up
 ExecStart=/usr/bin/npx tsx --env-file=.env src/index.ts
 Restart=on-failure
 RestartSec=5

@@ -7,13 +7,22 @@ import {
     UserLabelClient,
 } from "@matter/main/behaviors";
 
-export function inspectNode(peer: ClientNode) {
+export async function inspectNode(peer: ClientNode) {
+    // Wait for construction and online/initialized state
+    await peer.construction;
+
+    if (!peer.lifecycle.isOnline) {
+        await new Promise<void>(resolve => {
+            peer.lifecycle.online.once(() => resolve());
+        });
+    }
     const basicInfo = peer.maybeStateOf(BasicInformationClient);
     console.log("Node:", basicInfo?.nodeLabel ?? basicInfo?.productName, "UUID:", basicInfo?.uniqueId);
 
     // Recursively walk all child endpoints (handles both simple and bridged/composed devices)
     const walkEndpoints = (endpoint: Endpoint) => {
         const number = endpoint.number;
+        const endpointID = endpoint.id;
         const bridgedLabel = endpoint.maybeStateOf(BridgedDeviceBasicInformationClient)?.nodeLabel;
         const userLabels = endpoint.maybeStateOf(UserLabelClient)?.labelList;
         const fixedLabels = endpoint.maybeStateOf(FixedLabelClient)?.labelList;
@@ -21,6 +30,7 @@ export function inspectNode(peer: ClientNode) {
 
         console.log({
             endpointNumber: number,
+            endpointID,
             bridgedLabel,
             userLabels,
             fixedLabels,
