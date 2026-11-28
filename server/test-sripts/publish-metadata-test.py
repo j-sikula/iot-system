@@ -30,9 +30,10 @@ data = {
     "node_id": "15816816529649171878",
     "building_name": "Home",
     "room_name": "My Room 1",
-    "location_detail": "PC Desk",
-    "gps_lat": 49.2268,
-    "gps_lon": 16.5756,
+    "location_detail": "PC",
+    "device_name": "My Device 1",
+    "gps_lat": 49.22687,
+    "gps_lon": 16.57567,
     "last_updated": int(time.time())  # Current timestamp in seconds
 }
 

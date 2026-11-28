@@ -26,6 +26,10 @@ GRANT web_anon TO authenticator;
 
 \q
 ```
+If added just a new table, update grants:
+```SQL
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO web_anon;
+```
 
 2. Download and Install the Binary
 
