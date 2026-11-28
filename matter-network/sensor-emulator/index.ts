@@ -110,7 +110,7 @@ async function main() {
     const endpointCustom = new Endpoint(CustomEndpointType, {
         id: `measurement${ENDPOINT_COUNT}`,
         fixedLabel: {
-            labelList: [{ label: "custom", value: "1" }, { label: "c_param_name", value: label }, { label: "c_param_unit", value: "kVA" }], // Custom label to indicate this is a custom parameter
+            labelList: [{ label: "c_param_name", value: label }, { label: "c_param_unit", value: "kVA" }], // Custom label to indicate this is a custom parameter
         },
         airQuality: {
             airQuality: AirQuality.AirQualityEnum.Fair,

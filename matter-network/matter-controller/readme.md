@@ -195,4 +195,18 @@ sudo ot-ctl networkname
 sudo ot-ctl dataset active -x
 ```
 
+## Usage
 
+### Custom measurements
+
+1. Use RadonConcentrationMeasurement cluster on any endpoint of device, where radon measurement not used.
+2. Add fixedLabel cluster and fill with `c_param_name` and optionally `c_param_unit`, for example using matter.js:
+
+```ts
+fixedLabel: 
+  {
+    labelList: [{ label: "c_param_name", value: "custom name" }, { label: "c_param_unit", value: "kVA" }], // Custom label c_param_name to indicate usage of a custom parameter
+  },
+```
+
+3. Just update radon cluster at this endpoint and single precision value can be transfered via Matter

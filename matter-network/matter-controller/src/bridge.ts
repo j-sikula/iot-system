@@ -150,7 +150,7 @@ function getTvocField(endpoint: Endpoint): "custom_param" | "tvoc" {
     }
 
     const labelList = endpoint.maybeStateOf(FixedLabelBehavior)?.labelList;
-    const isCustom = labelList?.some(l => l.label === "custom") ?? false;
+    const isCustom = labelList?.some(l => l.label === "c_param_name") ?? false;
     const field = isCustom ? "custom_param" : "tvoc";
 
     radonFieldCache.set(endpoint, field);
