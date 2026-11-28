@@ -5,6 +5,7 @@ import { GeneralCommissioning } from "@matter/main/clusters";
 import { FabricAuthority } from "@matter/protocol";
 import { BasicInformationClient } from "@matter/node/behaviors";
 import { unixTimestamp, publishToTopic } from "./mqttClient.js"; // adjust extension if needed
+import { logCommissionedEndpoints } from "./inspect_endpoints.js"; // adjust extension if needed
 
 const THREAD_NETWORK_NAME = "OpenThread-049a"; // From `ot-ctl networkname`
 const THREAD_DATASET_HEX = "0e080000000000010000000300001535060004001fffe002080a2824cc1be4eb7a0708fdc7f24f1fbf8ed505105b9a15554689dfcbdb820643dc41e7a9030f4f70656e5468726561642d303439610102049a041017f1751808313ae1bc9d5480ad5e97180c0402a0f7f8"; // From `ot-ctl dataset active -x`
@@ -400,6 +401,8 @@ export function startWebServer(serverNode: ServerNode, port: number = 3000) {
                 pairingData.passcode,
                 pairingData.shortDiscriminator
             );
+
+            logCommissionedEndpoints(peer);
 
             const basicInfo = peer.maybeStateOf(BasicInformationClient);
             const deviceName = basicInfo?.nodeLabel || basicInfo?.productName || "Unknown Device";

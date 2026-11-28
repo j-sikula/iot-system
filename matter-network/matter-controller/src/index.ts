@@ -8,7 +8,6 @@ import { ServerNode, ControllerBehavior } from "@matter/node";
 
 import { setupGlobalBridge } from "./bridge.js";
 import { startWebServer } from "./api.js";
-import { inspectNode } from "./inspect_endpoints.js";
 
 async function main() {
     const MQTT_PASSWORD = process.env.MQTT_PASSWORD;
@@ -43,7 +42,6 @@ async function main() {
 
     for (const peer of serverNode.peers.commissioned) {
         await peer.set({ network: { autoSubscribe: true } });
-        inspectNode(peer);
     }
 
     startWebServer(serverNode, 3000);

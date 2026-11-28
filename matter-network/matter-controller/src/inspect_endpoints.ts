@@ -1,56 +1,72 @@
-import { ClientNode, Endpoint, ServerNode } from "@matter/main";
+import { ClientNode, Endpoint } from "@matter/node";
+import { ConcentrationMeasurement} from "@matter/main/clusters";
 import {
-    BasicInformationClient,
-    BridgedDeviceBasicInformationClient,
-    DescriptorClient,
-    FixedLabelBehavior,
     FixedLabelClient,
-    UserLabelClient,
-} from "@matter/main/behaviors";
+    CarbonMonoxideConcentrationMeasurementClient,
+    CarbonDioxideConcentrationMeasurementClient,
+    NitrogenDioxideConcentrationMeasurementClient,
+    OzoneConcentrationMeasurementClient,
+    Pm25ConcentrationMeasurementClient,
+    FormaldehydeConcentrationMeasurementClient,
+    Pm1ConcentrationMeasurementClient,
+    Pm10ConcentrationMeasurementClient,
+    TotalVolatileOrganicCompoundsConcentrationMeasurementClient,
+    RadonConcentrationMeasurementClient,
+} from "@matter/node/behaviors";
 
-export async function inspectNode(peer: ClientNode) {
-    // Wait for construction and online/initialized state
-    await peer.construction;
+const MEASUREMENT_UNIT_LABELS: Record<number, string> = {
+    [ConcentrationMeasurement.MeasurementUnit.Ppm]: "ppm",
+    [ConcentrationMeasurement.MeasurementUnit.Ppb]: "ppb",
+    [ConcentrationMeasurement.MeasurementUnit.Ppt]: "ppt",
+    [ConcentrationMeasurement.MeasurementUnit.Mgm3]: "mg/m3",
+    [ConcentrationMeasurement.MeasurementUnit.Ugm3]: "ug/m3",
+    [ConcentrationMeasurement.MeasurementUnit.Ngm3]: "ng/m3",
+    [ConcentrationMeasurement.MeasurementUnit.Pm3]: "particles/m3",
+    [ConcentrationMeasurement.MeasurementUnit.Bqm3]: "Bq/m3",
+};
 
-    if (!peer.lifecycle.isOnline) {
-        await new Promise<void>(resolve => {
-            peer.lifecycle.online.once(() => resolve());
-        });
-    }
-    const basicInfo = peer.maybeStateOf(BasicInformationClient);
-    console.log("Node:", basicInfo?.nodeLabel ?? basicInfo?.productName, "UUID:", basicInfo?.uniqueId);
+const CONCENTRATION_CLUSTERS = [
+    { key: "co_unit", client: CarbonMonoxideConcentrationMeasurementClient },
+    { key: "co2_unit", client: CarbonDioxideConcentrationMeasurementClient },
+    { key: "no2_unit", client: NitrogenDioxideConcentrationMeasurementClient },
+    { key: "o3_unit", client: OzoneConcentrationMeasurementClient },
+    { key: "pm25_unit", client: Pm25ConcentrationMeasurementClient },
+    { key: "ch2o_unit", client: FormaldehydeConcentrationMeasurementClient },
+    { key: "pm1_unit", client: Pm1ConcentrationMeasurementClient },
+    { key: "pm10_unit", client: Pm10ConcentrationMeasurementClient },
+    { key: "tvoc_unit", client: TotalVolatileOrganicCompoundsConcentrationMeasurementClient },
+    { key: "radon_unit", client: RadonConcentrationMeasurementClient },
+] as const;
 
-    // Recursively walk all child endpoints (handles both simple and bridged/composed devices)
-    const walkEndpoints = (endpoint: Endpoint) => {
-        const number = endpoint.number;
-        const endpointID = endpoint.id;
-        const bridgedLabel = endpoint.maybeStateOf(BridgedDeviceBasicInformationClient)?.nodeLabel;
-        const userLabels = endpoint.maybeStateOf(UserLabelClient)?.labelList;
-        const fixedLabels = endpoint.maybeStateOf(FixedLabelClient)?.labelList;
-        const deviceTypes = endpoint.maybeStateOf(DescriptorClient)?.deviceTypeList;
+export function logCommissionedEndpoints(peer: ClientNode) {
+    const walk = (endpoint: Endpoint) => {
+        const fixedLabels = endpoint.maybeStateOf(FixedLabelClient)?.labelList ?? [];
+        const labelsStr =
+            fixedLabels.length > 0
+                ? fixedLabels.map((l) => `${l.label}=${l.value}`).join("; ")
+                : "none";
 
-        console.log({
-            endpointNumber: number,
-            endpointID,
-            bridgedLabel,
-            userLabels,
-            fixedLabels,
-            deviceTypes, // Array of { deviceType: number, revision: number }
-        });
-
-        const state = endpoint.maybeStateOf(FixedLabelBehavior);
-        const labelList = state?.labelList;
-
-        for (const label of labelList ?? []) {
-            console.log(`  Fixed Label: ${label.label} = ${label.value}`);
+        const units: string[] = [];
+        for (const { key, client } of CONCENTRATION_CLUSTERS) {
+            if (!endpoint.behaviors.has(client)) continue;
+            const unitEnum = endpoint.maybeStateOf(client)?.measurementUnit;
+            const unitStr =
+                unitEnum !== undefined
+                    ? MEASUREMENT_UNIT_LABELS[unitEnum] ?? `unknown(${unitEnum})`
+                    : "unset";
+            units.push(`${key}: ${unitStr}`);
         }
 
+        const parts = [`fixedlabels: ${labelsStr}`, ...units];
+        console.log(`endpoint ${endpoint.number}: ${parts.join(", ")}`);
+
+        // Recurse for bridged / composed child endpoints
         for (const child of endpoint.parts) {
-            walkEndpoints(child);
+            walk(child);
         }
     };
 
-    for (const ep of peer.parts) {
-        walkEndpoints(ep);
+    for (const endpoint of peer.parts) {
+        walk(endpoint);
     }
 }
