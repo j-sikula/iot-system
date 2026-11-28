@@ -156,3 +156,15 @@ function getTvocField(endpoint: Endpoint): "custom_param" | "tvoc" {
     radonFieldCache.set(endpoint, field);
     return field;
 }
+
+export async function getDeviceId(peer: ClientNode): Promise<string | undefined> {
+    const fabricAuthority = peer.env.get(FabricAuthority);
+    const fabric = await fabricAuthority.defaultFabric({ adminFabricLabel: "IEQ Pi Bridge" });
+    const fabricId = fabric.globalId.toString();
+    const nodeId = peer.state.commissioning.peerAddress?.nodeId;
+    if (!nodeId) {
+        console.warn("Peer nodeId is undefined, cannot generate device ID.");
+        return undefined;
+    }
+    return `${fabricId}-${nodeId?.toString(16)}`;
+}

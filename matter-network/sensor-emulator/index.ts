@@ -35,7 +35,7 @@ const CustomEndpointType = AirQualitySensorDevice.with(
     RadonConcentrationMeasurementServer.with(
         RadonConcentrationMeasurement.Feature.NumericMeasurement,
     ),
-   
+
     FixedLabelServer,
 );
 
@@ -81,7 +81,7 @@ async function main() {
     // 2. Create and attach 8 endpoints labeled measurement1..measurement8
     const endpoints: Array<{ label: string; endpoint: Endpoint<typeof Co2SensorEndpointType> }> = [];
 
-    for (let i = 1; i <= ENDPOINT_COUNT-1; i++) {
+    for (let i = 1; i <= ENDPOINT_COUNT - 1; i++) {
         const label = `measurement${i}`;
         const initialPpm = randomCo2Ppm();
 
@@ -106,11 +106,11 @@ async function main() {
         endpoints.push({ label, endpoint });
     }
 
-    const label = `amonia`;
+    const label = `apparent power`;
     const endpointCustom = new Endpoint(CustomEndpointType, {
         id: `measurement${ENDPOINT_COUNT}`,
         fixedLabel: {
-            labelList: [{ label: "name", value: label }, { label: "custom", value: "1" }],
+            labelList: [{ label: "custom", value: "1" }, { label: "c_param_name", value: label }, { label: "c_param_unit", value: "kVA" }], // Custom label to indicate this is a custom parameter
         },
         airQuality: {
             airQuality: AirQuality.AirQualityEnum.Fair,
@@ -125,7 +125,7 @@ async function main() {
     });
 
     await server.add(endpointCustom);
-    
+
 
 
     // 3. Bring the node online (non-blocking so our interval can run)
