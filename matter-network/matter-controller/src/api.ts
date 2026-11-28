@@ -39,7 +39,7 @@ async function commissionSensor(serverNode: ServerNode, passcode: number, shortD
     const globalFabricId = fabric.config.globalId;
     const nodeId = peer.state.commissioning.peerAddress?.nodeId;
 
-    return { nodeUUID: nodeId, fabricUUID: globalFabricId };
+    return {peer, nodeUUID: nodeId, fabricUUID: globalFabricId };
 }
 
 // Removes this controller's fabric from an online node and deletes it from serverNode.peers
@@ -395,11 +395,14 @@ export function startWebServer(serverNode: ServerNode, port: number = 3000) {
 
             const pairingData = ManualPairingCodeCodec.decode(pairingCode);
 
-            const { nodeUUID, fabricUUID } = await commissionSensor(
+            const {peer, nodeUUID, fabricUUID } = await commissionSensor(
                 serverNode,
                 pairingData.passcode,
                 pairingData.shortDiscriminator
             );
+
+            const basicInfo = peer.maybeStateOf(BasicInformationClient);
+            const deviceName = basicInfo?.nodeLabel || basicInfo?.productName || "Unknown Device";
 
             const deviceUuid = `${fabricUUID}-${nodeUUID?.toString(16)}`;
 
@@ -413,6 +416,7 @@ export function startWebServer(serverNode: ServerNode, port: number = 3000) {
                 building_name: building,
                 room_name: room,
                 location_detail: detail,
+                device_name: deviceName,
                 gps_lat: lat,
                 gps_lon: lon,
                 last_updated: unixTimestamp(new Date())

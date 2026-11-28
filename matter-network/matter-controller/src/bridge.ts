@@ -1,4 +1,4 @@
-import { ChangeNotificationService, ClientNode, ClusterBehavior, ServerNode } from "@matter/node";
+import { ChangeNotificationService, ClientNode, ClusterBehavior, Endpoint, ServerNode } from "@matter/node";
 import { FabricAuthority } from "@matter/protocol";
 import {
     TemperatureMeasurement,
@@ -17,7 +17,7 @@ import {
     PowerSource
 } from "@matter/main/clusters";
 import { initMqttClient, publishToTopic, unixTimestamp } from "./mqttClient.js"; // adjust extension if needed
-import { BasicInformationClient } from "@matter/main/behaviors/basic-information";
+import { FixedLabelBehavior } from "@matter/node/behaviors";
 
 
 const TOPIC = "telemetry/ieq";
@@ -63,11 +63,14 @@ export async function setupGlobalBridge(serverNode: ServerNode, mqttPassword: st
                 console.warn("Peer nodeId is undefined, skipping telemetry publish.");
                 return;
             }
+
+            const endpointNumber = change.endpoint.number;
                
 
             const payload: Record<string, any> = {
                 device_id: `${fabricId}-${nodeId?.toString(16)}`,
                 timestamp_unix: unixTimestamp(new Date()), // Unix timestamp in seconds
+                endpoint_number: endpointNumber,
             };
 
             let hasTelemetry = false;
@@ -114,7 +117,8 @@ export async function setupGlobalBridge(serverNode: ServerNode, mqttPassword: st
                         payload.tvoc = value;
                         break;
                     case RadonConcentrationMeasurement.id:
-                        payload.radon = value;
+                        const field = getTvocField(change.endpoint);
+                        payload[field] = value;
                         break;
                     default:
                         hasTelemetry = false;
@@ -134,4 +138,21 @@ export async function setupGlobalBridge(serverNode: ServerNode, mqttPassword: st
             }
         }
     });
+}
+
+
+const radonFieldCache = new WeakMap<Endpoint, "custom_param" | "tvoc">();
+
+function getTvocField(endpoint: Endpoint): "custom_param" | "tvoc" {
+    const cached = radonFieldCache.get(endpoint);
+    if (cached !== undefined) {
+        return cached;
+    }
+
+    const labelList = endpoint.maybeStateOf(FixedLabelBehavior)?.labelList;
+    const isCustom = labelList?.some(l => l.label === "custom") ?? false;
+    const field = isCustom ? "custom_param" : "tvoc";
+
+    radonFieldCache.set(endpoint, field);
+    return field;
 }

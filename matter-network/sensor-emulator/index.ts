@@ -5,10 +5,11 @@ import { FixedLabelServer } from "@matter/main/behaviors/fixed-label";
 import { AirQuality } from "@matter/main/clusters/air-quality";
 import { CarbonDioxideConcentrationMeasurement } from "@matter/main/clusters/carbon-dioxide-concentration-measurement";
 import { ConcentrationMeasurement } from "@matter/main/clusters/concentration-measurement";
-import { AirQualityServer } from "@matter/main/behaviors";
+import { AirQualityServer, RadonConcentrationMeasurementServer } from "@matter/main/behaviors";
+import { RadonConcentrationMeasurement } from "@matter/main/clusters/radon-concentration-measurement";
 
 const ENDPOINT_COUNT = 8;
-const UPDATE_INTERVAL_MS = 10_000;
+const UPDATE_INTERVAL_MS = 30_000;
 
 // Extend AirQualitySensorDevice with CO2 numeric measurement + FixedLabel
 const Co2SensorEndpointType = AirQualitySensorDevice.with(
@@ -21,6 +22,20 @@ const Co2SensorEndpointType = AirQualitySensorDevice.with(
     CarbonDioxideConcentrationMeasurementServer.with(
         CarbonDioxideConcentrationMeasurement.Feature.NumericMeasurement,
     ),
+    FixedLabelServer,
+);
+
+const CustomEndpointType = AirQualitySensorDevice.with(
+    AirQualityServer.with(
+        AirQuality.Feature.Fair,
+        AirQuality.Feature.Moderate,
+        AirQuality.Feature.VeryPoor,
+        AirQuality.Feature.ExtremelyPoor,
+    ),
+    RadonConcentrationMeasurementServer.with(
+        RadonConcentrationMeasurement.Feature.NumericMeasurement,
+    ),
+   
     FixedLabelServer,
 );
 
@@ -66,7 +81,7 @@ async function main() {
     // 2. Create and attach 8 endpoints labeled measurement1..measurement8
     const endpoints: Array<{ label: string; endpoint: Endpoint<typeof Co2SensorEndpointType> }> = [];
 
-    for (let i = 1; i <= ENDPOINT_COUNT; i++) {
+    for (let i = 1; i <= ENDPOINT_COUNT-1; i++) {
         const label = `measurement${i}`;
         const initialPpm = randomCo2Ppm();
 
@@ -91,6 +106,28 @@ async function main() {
         endpoints.push({ label, endpoint });
     }
 
+    const label = `amonia`;
+    const endpointCustom = new Endpoint(CustomEndpointType, {
+        id: `measurement${ENDPOINT_COUNT}`,
+        fixedLabel: {
+            labelList: [{ label: "name", value: label }, { label: "custom", value: "1" }],
+        },
+        airQuality: {
+            airQuality: AirQuality.AirQualityEnum.Fair,
+        },
+        radonConcentrationMeasurement: {
+            measuredValue: 50,
+            minMeasuredValue: 0,
+            maxMeasuredValue: 1000,
+            measurementUnit: ConcentrationMeasurement.MeasurementUnit.Ppm,
+            measurementMedium: ConcentrationMeasurement.MeasurementMedium.Air,
+        },
+    });
+
+    await server.add(endpointCustom);
+    
+
+
     // 3. Bring the node online (non-blocking so our interval can run)
     await server.start();
 
@@ -114,6 +151,13 @@ async function main() {
             });
             readings.push(`${label}=${ppm}ppm`);
         }
+
+        endpointCustom.set({
+            radonConcentrationMeasurement: {
+                measuredValue: (Math.random() * 100), // Random customvalue between 0 and 100, test floating point handling
+            },
+        });
+        readings.push(`measurement${ENDPOINT_COUNT}=${endpointCustom.state.radonConcentrationMeasurement.measuredValue}ppm`);
 
         console.log(`[${new Date().toISOString()}] Updated: ${readings.join(", ")}`);
     }, UPDATE_INTERVAL_MS);

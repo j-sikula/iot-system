@@ -3,6 +3,7 @@ import {
     BasicInformationClient,
     BridgedDeviceBasicInformationClient,
     DescriptorClient,
+    FixedLabelBehavior,
     FixedLabelClient,
     UserLabelClient,
 } from "@matter/main/behaviors";
@@ -36,6 +37,13 @@ export async function inspectNode(peer: ClientNode) {
             fixedLabels,
             deviceTypes, // Array of { deviceType: number, revision: number }
         });
+
+        const state = endpoint.maybeStateOf(FixedLabelBehavior);
+        const labelList = state?.labelList;
+
+        for (const label of labelList ?? []) {
+            console.log(`  Fixed Label: ${label.label} = ${label.value}`);
+        }
 
         for (const child of endpoint.parts) {
             walkEndpoints(child);
