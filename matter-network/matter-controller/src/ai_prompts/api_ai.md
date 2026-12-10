@@ -458,3 +458,300 @@ export function startWebServer(serverNode: ServerNode, port: number = 3000) {
 
 * **Thread / Sleepy End Devices (SED):** If a sensor is a battery-powered Thread Sleepy End Device, `peer.lifecycle.isOnline` reflects whether the controller currently holds an active CASE session/subscription with it. If you ever need to force-remove a dead or factory-reset node from the controller's own storage while it is offline, `await targetPeer.delete()` deletes the local entry without attempting to send `removeFabric` over the network.
 * **MQTT / Database cleanup:** If you also want to mark the sensor as decommissioned in PostgreSQL/TimescaleDB, you can publish a removal event in the `DELETE /api/devices/:nodeId` handler right after `decommissionSensor` resolves.
+
+# Prompt
+
+Gemini Neon ""
+
+### 1. `public/index.html`
+
+Create a `public` folder in your project root and save the extracted HTML (with template-literal escapes removed) as `public/index.html`:
+
+```html
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>IEQ Matter Bridge</title>
+    <style>
+        body { font-family: system-ui, sans-serif; max-width: 800px; margin: 2rem auto; padding: 0 1rem; color: #222; }
+        .tabs { display: flex; gap: 0.5rem; border-bottom: 2px solid #dee2e6; margin-bottom: 1.5rem; }
+        .tab-btn { padding: 0.65rem 1.25rem; background: none; border: none; border-bottom: 3px solid transparent; cursor: pointer; font-size: 1rem; color: #555; margin-bottom: -2px; }
+        .tab-btn.active { color: #007bff; border-bottom-color: #007bff; font-weight: 600; }
+        .tab-content { display: none; }
+        .tab-content.active { display: block; }
+        input { display: block; width: 100%; box-sizing: border-box; margin-bottom: 1rem; padding: 0.5rem; border: 1px solid #ccc; border-radius: 4px; }
+        button.primary { padding: 0.75rem 1.5rem; background: #007bff; color: white; border: none; border-radius: 4px; cursor: pointer; }
+        button.primary:disabled { background: #ccc; cursor: not-allowed; }
+        button.danger { padding: 0.45rem 0.85rem; background: #dc3545; color: white; border: none; border-radius: 4px; cursor: pointer; font-size: 0.875rem; }
+        button.danger:disabled { background: #e2e6ea; color: #868e96; cursor: not-allowed; }
+        button.secondary { padding: 0.45rem 0.9rem; background: #6c757d; color: white; border: none; border-radius: 4px; cursor: pointer; font-size: 0.875rem; }
+        .status-box { margin-top: 1rem; padding: 1rem; border-radius: 4px; display: none; }
+        .success { background: #d4edda; color: #155724; }
+        .error { background: #f8d7da; color: #721c24; }
+        .devices-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; }
+        table { width: 100%; border-collapse: collapse; margin-top: 0.5rem; }
+        th, td { text-align: left; padding: 0.75rem; border-bottom: 1px solid #dee2e6; }
+        th { background: #f8f9fa; font-weight: 600; }
+        .badge { display: inline-block; padding: 0.25rem 0.6rem; border-radius: 12px; font-size: 0.8rem; font-weight: 600; }
+        .badge-online { background: #d4edda; color: #155724; }
+        .badge-offline { background: #e2e6ea; color: #495057; }
+        .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.85rem; }
+        .muted { color: #6c757d; font-size: 0.85rem; }
+    </style>
+</head>
+<body>
+    <h1>IEQ Matter Bridge</h1>
+
+    <div class="tabs">
+        <button class="tab-btn active" data-tab="commissionTab">Commission Sensor</button>
+        <button class="tab-btn" data-tab="devicesTab">Commissioned Devices</button>
+    </div>
+
+    <!-- Tab 1: Commission New Sensor -->
+    <div id="commissionTab" class="tab-content active">
+        <h2>Commission New Matter Sensor</h2>
+        <form id="commissionForm">
+            <label>Matter Pairing Code (11 or 21 digits)</label>
+            <input type="text" id="pairingCode" required placeholder="e.g. 34970112332">
+            
+            <label>Building Name</label>
+            <input type="text" id="building" required>
+            
+            <label>Room Name</label>
+            <input type="text" id="room" required>
+            
+            <label>Location Detail</label>
+            <input type="text" id="detail" placeholder="e.g. Ceiling, Wall-mounted">
+            
+            <label>GPS Latitude</label>
+            <input type="number" step="any" id="lat">
+            
+            <label>GPS Longitude</label>
+            <input type="number" step="any" id="lon">
+            
+            <button type="submit" class="primary" id="submitBtn">Pair Sensor</button>
+        </form>
+        <div id="status" class="status-box"></div>
+    </div>
+
+    <!-- Tab 2: Commissioned Devices -->
+    <div id="devicesTab" class="tab-content">
+        <div class="devices-header">
+            <h2 style="margin: 0;">Commissioned Devices</h2>
+            <button type="button" class="secondary" id="refreshDevicesBtn">Refresh</button>
+        </div>
+        <div id="devicesStatus" class="status-box"></div>
+        <table>
+            <thead>
+                <tr>
+                    <th>Node ID</th>
+                    <th>Device Info</th>
+                    <th>Status</th>
+                    <th>Action</th>
+                </tr>
+            </thead>
+            <tbody id="devicesTableBody">
+                <tr><td colspan="4" class="muted">Loading devices...</td></tr>
+            </tbody>
+        </table>
+    </div>
+
+    <script>
+        // Tab switching
+        document.querySelectorAll('.tab-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+                document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
+                btn.classList.add('active');
+                const targetId = btn.getAttribute('data-tab');
+                document.getElementById(targetId).classList.add('active');
+                if (targetId === 'devicesTab') {
+                    loadDevices();
+                }
+            });
+        });
+
+        // Commissioning form handler
+        document.getElementById('commissionForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const btn = document.getElementById('submitBtn');
+            const status = document.getElementById('status');
+            btn.disabled = true;
+            btn.innerText = 'Pairing (Observe device for success)...';
+            status.style.display = 'none';
+
+            const payload = {
+                pairingCode: document.getElementById('pairingCode').value,
+                building: document.getElementById('building').value,
+                room: document.getElementById('room').value,
+                detail: document.getElementById('detail').value,
+                lat: parseFloat(document.getElementById('lat').value) || null,
+                lon: parseFloat(document.getElementById('lon').value) || null
+            };
+
+            try {
+                const response = await fetch('/api/commission', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                
+                const data = await response.json();
+                status.style.display = 'block';
+                
+                if (response.ok) {
+                    status.className = 'status-box success';
+                    status.innerText = `Success! Matter Node ID: ${data.nodeId}`;
+                    document.getElementById('commissionForm').reset();
+                } else {
+                    status.className = 'status-box error';
+                    status.innerText = `Error: ${data.error} (${data.details})`;
+                }
+            } catch (err) {
+                status.style.display = 'block';
+                status.className = 'status-box error';
+                status.innerText = 'Network error contacting the bridge.';
+            } finally {
+                btn.disabled = false;
+                btn.innerText = 'Pair Sensor';
+            }
+        });
+
+        // Load commissioned devices
+        async function loadDevices() {
+            const tbody = document.getElementById('devicesTableBody');
+            const statusBox = document.getElementById('devicesStatus');
+            tbody.innerHTML = '<tr><td colspan="4" class="muted">Loading devices...</td></tr>';
+
+            try {
+                const res = await fetch('/api/devices');
+                const data = await res.json();
+
+                if (!res.ok) {
+                    throw new Error(data.error || 'Failed to load devices');
+                }
+
+                if (!data.devices || data.devices.length === 0) {
+                    tbody.innerHTML = '<tr><td colspan="4" class="muted">No commissioned devices found.</td></tr>';
+                    return;
+                }
+
+                tbody.innerHTML = '';
+                data.devices.forEach(dev => {
+                    const tr = document.createElement('tr');
+
+                    const infoParts = [dev.nodeLabel, dev.productName, dev.vendorName].filter(Boolean);
+                    const infoText = infoParts.length > 0 ? infoParts.join(' · ') : 'Unknown device';
+
+                    tr.innerHTML = `
+                        <td>
+                            <div class="mono">${dev.nodeId}</div>
+                            <div class="muted mono">0x${dev.nodeIdHex}</div>
+                        </td>
+                        <td>${infoText}</td>
+                        <td>
+                            <span class="badge ${dev.online ? 'badge-online' : 'badge-offline'}">
+                                ${dev.online ? 'Online' : 'Offline'}
+                            </span>
+                        </td>
+                        <td>
+                            <button
+                                type="button"
+                                class="danger decommission-btn"
+                                data-node-id="${dev.nodeId}"
+                                ${dev.online ? '' : 'disabled title="Device must be online to remove fabric"'}
+                            >
+                                Remove Fabric
+                            </button>
+                        </td>
+                    `;
+                    tbody.appendChild(tr);
+                });
+
+                document.querySelectorAll('.decommission-btn').forEach(btn => {
+                    btn.addEventListener('click', () => handleDecommission(btn));
+                });
+            } catch (err) {
+                statusBox.style.display = 'block';
+                statusBox.className = 'status-box error';
+                statusBox.innerText = err.message || 'Failed to fetch devices.';
+                tbody.innerHTML = '<tr><td colspan="4" class="muted">Error loading devices.</td></tr>';
+            }
+        }
+
+        async function handleDecommission(btn) {
+            const nodeId = btn.getAttribute('data-node-id');
+            if (!confirm(`Remove fabric and decommission node ${nodeId}? The device will be reset for recommissioning.`)) {
+                return;
+            }
+
+            const statusBox = document.getElementById('devicesStatus');
+            statusBox.style.display = 'none';
+            btn.disabled = true;
+            btn.innerText = 'Removing...';
+
+            try {
+                const res = await fetch(`/api/devices/${encodeURIComponent(nodeId)}`, {
+                    method: 'DELETE'
+                });
+                const data = await res.json();
+
+                statusBox.style.display = 'block';
+                if (res.ok) {
+                    statusBox.className = 'status-box success';
+                    statusBox.innerText = `Fabric removed from node ${nodeId}. Device can now be commissioned again.`;
+                    await loadDevices();
+                } else {
+                    statusBox.className = 'status-box error';
+                    statusBox.innerText = `Failed to remove fabric: ${data.error} ${data.details ? '(' + data.details + ')' : ''}`;
+                    btn.disabled = false;
+                    btn.innerText = 'Remove Fabric';
+                }
+            } catch (err) {
+                statusBox.style.display = 'block';
+                statusBox.className = 'status-box error';
+                statusBox.innerText = 'Network error while decommissioning device.';
+                btn.disabled = false;
+                btn.innerText = 'Remove Fabric';
+            }
+        }
+
+        document.getElementById('refreshDevicesBtn').addEventListener('click', loadDevices);
+    </script>
+</body>
+</html>
+
+```
+
+---
+
+### 2. Update `startWebServer`
+
+Use `express.static` to serve `public/index.html` automatically at `/`. Add `path` (and `fileURLToPath` if your project uses ESM) at the top of your server file:
+
+```ts
+import path from "path";
+import { fileURLToPath } from "url";
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+export function startWebServer(serverNode: ServerNode, port: number = 3000) {
+    const app = express();
+    app.use(express.json());
+
+    // Serves public/index.html at "/" (adjust "../public" if this file is inside src/)
+    app.use(express.static(path.join(__dirname, "../public")));
+
+    // ... keep your existing /api/devices and /api/commission routes as-is ...
+
+    app.listen(port, "0.0.0.0", () => {
+        console.log(`HTTP API and Frontend listening on http://0.0.0.0:${port}`);
+    });
+}
+
+```
+
+> **Note:** If you compile TypeScript to a `dist/` folder, `path.join(process.cwd(), "public")` is often more reliable than `__dirname` since `public/` won't be copied into `dist/` unless configured in your build step. If you use CommonJS instead of ESM, omit the `fileURLToPath` lines since `__dirname` is already defined.
