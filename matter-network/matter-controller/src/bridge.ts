@@ -40,7 +40,7 @@ export async function setupGlobalBridge(serverNode: ServerNode, mqttPassword: st
     // Obtain the fabric context once for ID generation[cite: 2]
     const fabricAuthority = await serverNode.env.load(FabricAuthority);
     const fabric = await fabricAuthority.defaultFabric({ adminFabricLabel: "IEQ Pi Bridge" });
-    const fabricId = fabric.globalId.toString();
+    const fabricId = fabric.globalId;
 
     const changes = serverNode.env.get(ChangeNotificationService);
 
@@ -68,7 +68,7 @@ export async function setupGlobalBridge(serverNode: ServerNode, mqttPassword: st
                
 
             const payload: Record<string, any> = {
-                device_id: `${fabricId}-${nodeId?.toString(16)}`,
+                device_id: `${fabricId.toString(16)}-${nodeId?.toString(16)}`,
                 timestamp_unix: unixTimestamp(new Date()), // Unix timestamp in seconds
                 endpoint_number: endpointNumber,
             };
@@ -117,7 +117,7 @@ export async function setupGlobalBridge(serverNode: ServerNode, mqttPassword: st
                         payload.tvoc = value;
                         break;
                     case RadonConcentrationMeasurement.id:
-                        const field = getTvocField(change.endpoint);
+                        const field = getRadonField(change.endpoint);
                         payload[field] = value;
                         break;
                     default:
@@ -141,9 +141,9 @@ export async function setupGlobalBridge(serverNode: ServerNode, mqttPassword: st
 }
 
 
-const radonFieldCache = new WeakMap<Endpoint, "custom_param" | "tvoc">();
+const radonFieldCache = new WeakMap<Endpoint, "custom_param" | "radon">();
 
-function getTvocField(endpoint: Endpoint): "custom_param" | "tvoc" {
+function getRadonField(endpoint: Endpoint): "custom_param" | "radon" {
     const cached = radonFieldCache.get(endpoint);
     if (cached !== undefined) {
         return cached;
@@ -151,7 +151,7 @@ function getTvocField(endpoint: Endpoint): "custom_param" | "tvoc" {
 
     const labelList = endpoint.maybeStateOf(FixedLabelBehavior)?.labelList;
     const isCustom = labelList?.some(l => l.label === "c_param_name") ?? false;
-    const field = isCustom ? "custom_param" : "tvoc";
+    const field = isCustom ? "custom_param" : "radon";
 
     radonFieldCache.set(endpoint, field);
     return field;
@@ -160,11 +160,11 @@ function getTvocField(endpoint: Endpoint): "custom_param" | "tvoc" {
 export async function getDeviceId(peer: ClientNode): Promise<string | undefined> {
     const fabricAuthority = peer.env.get(FabricAuthority);
     const fabric = await fabricAuthority.defaultFabric({ adminFabricLabel: "IEQ Pi Bridge" });
-    const fabricId = fabric.globalId.toString();
+    const fabricId = fabric.globalId;
     const nodeId = peer.state.commissioning.peerAddress?.nodeId;
     if (!nodeId) {
         console.warn("Peer nodeId is undefined, cannot generate device ID.");
         return undefined;
     }
-    return `${fabricId}-${nodeId?.toString(16)}`;
+    return `${fabricId.toString(16)}-${nodeId?.toString(16)}`;
 }

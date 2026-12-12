@@ -461,7 +461,16 @@ export function startWebServer(serverNode: ServerNode, port: number = 3000) {
 
 # Prompt
 
-Gemini Neon ""
+Gemini Neon "Extract HTML file into separate file
+
+export function startWebServer(serverNode: ServerNode, port: number = 3000) {
+    const app = express();
+    ... (rest of the function from commit ff7b4c2d9eb196f32cee519c97d5f41c77e2b486)
+
+    app.listen(port, "0.0.0.0", () => {
+        console.log(`HTTP API and Frontend listening on http://0.0.0.0:${port}`);
+    });
+}"
 
 ### 1. `public/index.html`
 
@@ -755,3 +764,204 @@ export function startWebServer(serverNode: ServerNode, port: number = 3000) {
 ```
 
 > **Note:** If you compile TypeScript to a `dist/` folder, `path.join(process.cwd(), "public")` is often more reliable than `__dirname` since `public/` won't be copied into `dist/` unless configured in your build step. If you use CommonJS instead of ESM, omit the `fileURLToPath` lines since `__dirname` is already defined.
+
+# Prompt
+Gemini Neon "Add a button to actions, which will after consent delete an offline node from fabric, intended for devices, which has been reset and lost fabric. Hide that button to some context menu [Source: api.ts and index.html from b2d6bd0ed68a4d34b7125717ab06cbf58fb3e74d]" 
+
+To support force-deleting offline nodes that have been factory-reset, expose `deleteDeviceFromFabric` as a dedicated endpoint in `api.ts` and place the button inside a `⋮` context menu in the **Action** column of `index.html`.
+
+### 1. Backend (`api.ts`)
+
+Add an offline guard to `deleteDeviceFromFabric` so online devices still go through normal decommissioning, then register a `DELETE /api/devices/:nodeId/force` route.
+
+```ts
+// Update deleteDeviceFromFabric to ensure it is only used on offline nodes
+async function deleteDeviceFromFabric(serverNode: ServerNode, nodeIdStr: string) {
+    let targetNodeId: NodeId;
+    try {
+        targetNodeId = NodeId(BigInt(nodeIdStr));
+    } catch {
+        throw Object.assign(new Error(`Invalid Node ID: ${nodeIdStr}`), { statusCode: 400 });
+    }
+
+    let targetPeer;
+    for (const peer of serverNode.peers) {
+        if (peer.state.commissioning.peerAddress?.nodeId === targetNodeId) {
+            targetPeer = peer;
+            break;
+        }
+    }
+
+    if (!targetPeer) {
+        throw Object.assign(new Error(`Node ${nodeIdStr} not found.`), { statusCode: 404 });
+    }
+
+    if (targetPeer.lifecycle.isOnline) {
+        throw Object.assign(
+            new Error(`Node ${nodeIdStr} is online. Use standard Remove Fabric instead.`),
+            { statusCode: 409 }
+        );
+    }
+
+    // Removes the peer locally from the controller without contacting the device
+    await targetPeer.delete();
+
+    return { nodeId: targetNodeId.toString() };
+}
+
+```
+
+Add the new route right below `app.delete("/api/devices/:nodeId", ...)` inside `startWebServer`:
+
+```ts
+    // DELETE Endpoint: Force-deletes an offline/reset node from the local fabric
+    app.delete("/api/devices/:nodeId/force", async (req, res) => {
+        const { nodeId } = req.params;
+        try {
+            console.log(`Force deleting offline node ${nodeId} from fabric...`);
+            const result = await deleteDeviceFromFabric(serverNode, nodeId);
+            console.log(`Successfully force-deleted node ${result.nodeId}`);
+            res.json({ success: true, nodeId: result.nodeId });
+        } catch (error: any) {
+            console.error(`Force delete failed for node ${nodeId}:`, error);
+            const statusCode = error.statusCode || 500;
+            res.status(statusCode).json({ error: "Force delete failed", details: error.message });
+        }
+    });
+
+```
+
+---
+
+### 2. Frontend (`index.html`)
+
+#### A. Add Context Menu Styles
+
+Add these rules inside your `<style>` block:
+
+```css
+.action-cell { display: flex; align-items: center; gap: 0.4rem; }
+.menu-wrapper { position: relative; display: inline-block; }
+.menu-btn { padding: 0.35rem 0.55rem; background: #f8f9fa; color: #495057; border: 1px solid #ced4da; border-radius: 4px; cursor: pointer; font-size: 1rem; line-height: 1; }
+.menu-btn:hover { background: #e9ecef; }
+.context-menu { display: none; position: absolute; right: 0; top: calc(100% + 4px); min-width: 190px; background: #fff; border: 1px solid #dee2e6; border-radius: 6px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12); z-index: 100; padding: 0.25rem 0; }
+.context-menu.open { display: block; }
+.context-menu-item { display: block; width: 100%; text-align: left; padding: 0.5rem 0.85rem; background: none; border: none; cursor: pointer; font-size: 0.85rem; color: #dc3545; }
+.context-menu-item:hover:not(:disabled) { background: #f8d7da; }
+.context-menu-item:disabled { color: #adb5bd; cursor: not-allowed; }
+
+```
+
+#### B. Update the Action Column & Handlers
+
+In `loadDevices()`, replace the `<td>` for the action button and wire up the menu toggle and force-delete handler:
+
+```js
+// Inside data.devices.forEach(dev => { ... })
+tr.innerHTML = `
+    <td>
+        <div class="mono">${dev.nodeId}</div>
+        <div class="muted mono">0x${dev.nodeIdHex}</div>
+    </td>
+    <td>${infoText}</td>
+    <td>
+        <span class="badge ${dev.online ? 'badge-online' : 'badge-offline'}">
+            ${dev.online ? 'Online' : 'Offline'}
+        </span>
+    </td>
+    <td>
+        <div class="action-cell">
+            <button
+                type="button"
+                class="danger decommission-btn"
+                data-node-id="${dev.nodeId}"
+                ${dev.online ? '' : 'disabled title="Device must be online to remove fabric"'}
+            >
+                Remove Fabric
+            </button>
+            <div class="menu-wrapper">
+                <button type="button" class="menu-btn" aria-label="More actions" title="More actions">⋮</button>
+                <div class="context-menu">
+                    <button
+                        type="button"
+                        class="context-menu-item force-delete-btn"
+                        data-node-id="${dev.nodeId}"
+                        ${dev.online ? 'disabled title="Only available for offline/reset devices"' : ''}
+                    >
+                        Force Delete (Offline)
+                    </button>
+                </div>
+            </div>
+        </div>
+    </td>
+`;
+
+```
+
+Right after attaching `.decommission-btn` listeners in `loadDevices()`, attach the menu toggle and force-delete listeners:
+
+```js
+document.querySelectorAll('.menu-btn').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const menu = btn.nextElementSibling;
+        const isOpen = menu.classList.contains('open');
+        document.querySelectorAll('.context-menu.open').forEach(m => m.classList.remove('open'));
+        if (!isOpen) menu.classList.add('open');
+    });
+});
+
+document.querySelectorAll('.force-delete-btn').forEach(btn => {
+    btn.addEventListener('click', () => handleForceDelete(btn));
+});
+
+```
+
+Finally, add the outside-click closer and `handleForceDelete` function at the bottom of your `<script>` block:
+
+```js
+// Close any open context menu when clicking elsewhere
+document.addEventListener('click', () => {
+    document.querySelectorAll('.context-menu.open').forEach(m => m.classList.remove('open'));
+});
+
+async function handleForceDelete(btn) {
+    const nodeId = btn.getAttribute('data-node-id');
+    const confirmed = confirm(
+        `Force delete offline node ${nodeId} from the fabric?\n\n` +
+        `Only use this if the device has been factory-reset and lost its fabric. ` +
+        `This removes the node from the controller without contacting the device.`
+    );
+    if (!confirmed) return;
+
+    document.querySelectorAll('.context-menu.open').forEach(m => m.classList.remove('open'));
+
+    const statusBox = document.getElementById('devicesStatus');
+    statusBox.style.display = 'none';
+    btn.disabled = true;
+
+    try {
+        const res = await fetch(`/api/devices/${encodeURIComponent(nodeId)}/force`, {
+            method: 'DELETE'
+        });
+        const data = await res.json();
+
+        statusBox.style.display = 'block';
+        if (res.ok) {
+            statusBox.className = 'status-box success';
+            statusBox.innerText = `Offline node ${nodeId} was force-deleted from the fabric.`;
+            await loadDevices();
+        } else {
+            statusBox.className = 'status-box error';
+            statusBox.innerText = `Failed to force delete: ${data.error} ${data.details ? '(' + data.details + ')' : ''}`;
+            btn.disabled = false;
+        }
+    } catch (err) {
+        statusBox.style.display = 'block';
+        statusBox.className = 'status-box error';
+        statusBox.innerText = 'Network error while force-deleting device.';
+        btn.disabled = false;
+    }
+}
+
+```

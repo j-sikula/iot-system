@@ -82,6 +82,42 @@ async function decommissionSensor(serverNode: ServerNode, nodeIdStr: string) {
     return { nodeId: targetNodeId.toString() };
 }
 
+// Function to force delete a device from the fabric without sending a decommission command to the device.
+//  This is useful for devices that are offline or unresponsive. Use with caution, as this will remove the device from the fabric without its consent.
+// Update deleteDeviceFromFabric to ensure it is only used on offline nodes
+async function deleteDeviceFromFabric(serverNode: ServerNode, nodeIdStr: string) {
+    let targetNodeId: NodeId;
+    try {
+        targetNodeId = NodeId(BigInt(nodeIdStr));
+    } catch {
+        throw Object.assign(new Error(`Invalid Node ID: ${nodeIdStr}`), { statusCode: 400 });
+    }
+
+    let targetPeer;
+    for (const peer of serverNode.peers) {
+        if (peer.state.commissioning.peerAddress?.nodeId === targetNodeId) {
+            targetPeer = peer;
+            break;
+        }
+    }
+
+    if (!targetPeer) {
+        throw Object.assign(new Error(`Node ${nodeIdStr} not found.`), { statusCode: 404 });
+    }
+
+    if (targetPeer.lifecycle.isOnline) {
+        throw Object.assign(
+            new Error(`Node ${nodeIdStr} is online. Use standard Remove Fabric instead.`),
+            { statusCode: 409 }
+        );
+    }
+
+    // Removes the peer locally from the controller without contacting the device
+    await targetPeer.delete();
+
+    return { nodeId: targetNodeId.toString() };
+}
+
 export function startWebServer(serverNode: ServerNode, port: number = 3000) {
     const app = express();
     app.use(express.json());
@@ -132,6 +168,21 @@ export function startWebServer(serverNode: ServerNode, port: number = 3000) {
         }
     });
 
+    // DELETE Endpoint: Force-deletes an offline/reset node from the local fabric
+    app.delete("/api/devices/:nodeId/force", async (req, res) => {
+        const { nodeId } = req.params;
+        try {
+            console.log(`Force deleting offline node ${nodeId} from fabric...`);
+            const result = await deleteDeviceFromFabric(serverNode, nodeId);
+            console.log(`Successfully force-deleted node ${result.nodeId}`);
+            res.json({ success: true, nodeId: result.nodeId });
+        } catch (error: any) {
+            console.error(`Force delete failed for node ${nodeId}:`, error);
+            const statusCode = error.statusCode || 500;
+            res.status(statusCode).json({ error: "Force delete failed", details: error.message });
+        }
+    });
+
     // POST Endpoint: Accepts JSON payload to trigger commissioning
     app.post("/api/commission", async (req, res) => {
         const { pairingCode, building, room, detail, lat, lon } = req.body;
@@ -156,7 +207,7 @@ export function startWebServer(serverNode: ServerNode, port: number = 3000) {
             const basicInfo = peer.maybeStateOf(BasicInformationClient);
             const deviceName = basicInfo?.nodeLabel || basicInfo?.productName || "Unknown Device";
 
-            const deviceUuid = `${fabricUUID}-${nodeUUID?.toString(16)}`;
+            const deviceUuid = `${fabricUUID.toString(16)}-${nodeUUID?.toString(16)}`;
 
             console.log(`Paired Device UUID: ${deviceUuid}`);
 
