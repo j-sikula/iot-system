@@ -33,11 +33,27 @@
         .menu-wrapper { position: relative; display: inline-block; }
         .menu-btn { padding: 0.35rem 0.55rem; background: #f8f9fa; color: #495057; border: 1px solid #ced4da; border-radius: 4px; cursor: pointer; font-size: 1rem; line-height: 1; }
         .menu-btn:hover { background: #e9ecef; }
-        .context-menu { display: none; position: absolute; right: 0; top: calc(100% + 4px); min-width: 190px; background: #fff; border: 1px solid #dee2e6; border-radius: 6px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12); z-index: 100; padding: 0.25rem 0; }
+        .context-menu { display: none; position: absolute; right: 0; top: calc(100% + 4px); min-width: 195px; background: #fff; border: 1px solid #dee2e6; border-radius: 6px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12); z-index: 100; padding: 0.25rem 0; }
         .context-menu.open { display: block; }
-        .context-menu-item { display: block; width: 100%; text-align: left; padding: 0.5rem 0.85rem; background: none; border: none; cursor: pointer; font-size: 0.85rem; color: #dc3545; }
-        .context-menu-item:hover:not(:disabled) { background: #f8d7da; }
+        .context-menu-item { display: block; width: 100%; text-align: left; padding: 0.5rem 0.85rem; background: none; border: none; cursor: pointer; font-size: 0.85rem; color: #222; }
+        .context-menu-item:hover:not(:disabled) { background: #f1f3f5; }
+        .context-menu-item.danger-item { color: #dc3545; }
+        .context-menu-item.danger-item:hover:not(:disabled) { background: #f8d7da; }
         .context-menu-item:disabled { color: #adb5bd; cursor: not-allowed; }
+        .context-menu-divider { height: 1px; background: #e9ecef; margin: 0.25rem 0; }
+
+        /* Modal styles */
+        .modal-backdrop { display: none; position: fixed; inset: 0; background: rgba(0, 0, 0, 0.45); z-index: 200; align-items: center; justify-content: center; padding: 1rem; }
+        .modal-backdrop.open { display: flex; }
+        .modal { background: #fff; border-radius: 8px; width: 100%; max-width: 520px; max-height: 90vh; overflow-y: auto; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2); padding: 1.5rem; box-sizing: border-box; }
+        .modal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; }
+        .modal-header h3 { margin: 0; }
+        .modal-close { background: none; border: none; font-size: 1.4rem; line-height: 1; cursor: pointer; color: #6c757d; }
+        .modal-close:hover { color: #222; }
+        .modal-footer { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 1rem; }
+        .meta-grid { display: grid; grid-template-columns: 145px 1fr; gap: 0.5rem 0.75rem; font-size: 0.9rem; }
+        .meta-label { font-weight: 600; color: #495057; }
+        .meta-value { word-break: break-all; }
     </style>
 </head>
 <body>
@@ -97,6 +113,62 @@
         </table>
     </div>
 
+    <!-- Modal: View Device Metadata -->
+    <div id="viewMetadataModal" class="modal-backdrop">
+        <div class="modal">
+            <div class="modal-header">
+                <h3>Device Metadata</h3>
+                <button type="button" class="modal-close" data-close-modal="viewMetadataModal">&times;</button>
+            </div>
+            <div id="viewMetadataBody" class="muted">Loading metadata...</div>
+            <div class="modal-footer">
+                <button type="button" class="secondary" data-close-modal="viewMetadataModal">Close</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal: Edit Device Metadata -->
+    <div id="editMetadataModal" class="modal-backdrop">
+        <div class="modal">
+            <div class="modal-header">
+                <h3>Edit Device Metadata</h3>
+                <button type="button" class="modal-close" data-close-modal="editMetadataModal">&times;</button>
+            </div>
+            <div id="editMetadataLoading" class="muted" style="margin-bottom: 1rem; display: none;">Loading current metadata...</div>
+            <form id="editMetadataForm">
+                <input type="hidden" id="editNodeId">
+
+                <label>Device ID</label>
+                <input type="text" id="editDeviceId" class="mono" readonly disabled>
+
+                <label>Device Name</label>
+                <input type="text" id="editDeviceName" placeholder="e.g. IEQ Sensor 01">
+
+                <label>Building Name</label>
+                <input type="text" id="editBuildingName" required>
+
+                <label>Room Name</label>
+                <input type="text" id="editRoomName" required>
+
+                <label>Location Detail</label>
+                <input type="text" id="editLocationDetail" placeholder="e.g. Ceiling, Wall-mounted">
+
+                <label>GPS Latitude</label>
+                <input type="number" step="any" id="editGpsLat">
+
+                <label>GPS Longitude</label>
+                <input type="number" step="any" id="editGpsLon">
+
+                <div id="editMetadataStatus" class="status-box"></div>
+
+                <div class="modal-footer">
+                    <button type="button" class="secondary" data-close-modal="editMetadataModal">Cancel</button>
+                    <button type="submit" class="primary" id="saveMetadataBtn">Save &amp; Publish</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
     <script>
         // Tab switching
         document.querySelectorAll('.tab-btn').forEach(btn => {
@@ -111,6 +183,31 @@
                 }
             });
         });
+
+        // Modal helpers
+        function openModal(id) {
+            document.getElementById(id).classList.add('open');
+        }
+        function closeModal(id) {
+            document.getElementById(id).classList.remove('open');
+        }
+        document.querySelectorAll('[data-close-modal]').forEach(btn => {
+            btn.addEventListener('click', () => closeModal(btn.getAttribute('data-close-modal')));
+        });
+        document.querySelectorAll('.modal-backdrop').forEach(backdrop => {
+            backdrop.addEventListener('click', (e) => {
+                if (e.target === backdrop) backdrop.classList.remove('open');
+            });
+        });
+
+        function escapeHtml(value) {
+            return String(value)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
 
         // Commissioning form handler
         document.getElementById('commissionForm').addEventListener('submit', async (e) => {
@@ -189,7 +286,7 @@
                             <div class="mono">${dev.nodeId}</div>
                             <div class="muted mono">0x${dev.nodeIdHex}</div>
                         </td>
-                        <td>${infoText}</td>
+                        <td>${escapeHtml(infoText)}</td>
                         <td>
                             <span class="badge ${dev.online ? 'badge-online' : 'badge-offline'}">
                                 ${dev.online ? 'Online' : 'Offline'}
@@ -210,7 +307,24 @@
                                     <div class="context-menu">
                                         <button
                                             type="button"
-                                            class="context-menu-item force-delete-btn"
+                                            class="context-menu-item view-metadata-btn"
+                                            data-node-id="${dev.nodeId}"
+                                        >
+                                            View device metadata
+                                        </button>
+                                        <button
+                                            type="button"
+                                            class="context-menu-item edit-metadata-btn"
+                                            data-node-id="${dev.nodeId}"
+                                            data-device-id="${dev.deviceId || ''}"
+                                            data-device-name="${escapeHtml(dev.nodeLabel || dev.productName || '')}"
+                                        >
+                                            Edit device metadata
+                                        </button>
+                                        <div class="context-menu-divider"></div>
+                                        <button
+                                            type="button"
+                                            class="context-menu-item danger-item force-delete-btn"
                                             data-node-id="${dev.nodeId}"
                                             ${dev.online ? 'disabled title="Only available for offline/reset devices"' : ''}
                                         >
@@ -238,6 +352,14 @@
                     });
                 });
 
+                document.querySelectorAll('.view-metadata-btn').forEach(btn => {
+                    btn.addEventListener('click', () => handleViewMetadata(btn));
+                });
+
+                document.querySelectorAll('.edit-metadata-btn').forEach(btn => {
+                    btn.addEventListener('click', () => handleEditMetadata(btn));
+                });
+
                 document.querySelectorAll('.force-delete-btn').forEach(btn => {
                     btn.addEventListener('click', () => handleForceDelete(btn));
                 });
@@ -248,6 +370,149 @@
                 tbody.innerHTML = '<tr><td colspan="4" class="muted">Error loading devices.</td></tr>';
             }
         }
+
+        // View device metadata from PostgREST API (via bridge endpoint)
+        async function handleViewMetadata(btn) {
+            const nodeId = btn.getAttribute('data-node-id');
+            document.querySelectorAll('.context-menu.open').forEach(m => m.classList.remove('open'));
+
+            const body = document.getElementById('viewMetadataBody');
+            body.innerHTML = '<div class="muted">Loading metadata...</div>';
+            openModal('viewMetadataModal');
+
+            try {
+                const res = await fetch(`/api/devices/${encodeURIComponent(nodeId)}/metadata`);
+                const data = await res.json();
+
+                if (!res.ok) {
+                    throw new Error(data.details || data.error || 'Failed to fetch metadata');
+                }
+
+                if (!data.metadata) {
+                    body.innerHTML = `<div class="muted">No metadata found in database for device <span class="mono">${escapeHtml(data.deviceId)}</span>.</div>`;
+                    return;
+                }
+
+                const m = data.metadata;
+                const fields = [
+                    ['Device ID', m.device_id, true],
+                    ['Device Name', m.device_name, false],
+                    ['Building Name', m.building_name, false],
+                    ['Room Name', m.room_name, false],
+                    ['Location Detail', m.location_detail, false],
+                    ['GPS Latitude', m.gps_lat, true],
+                    ['GPS Longitude', m.gps_lon, true],
+                    ['Fabric UUID', m.fabric_uuid, true],
+                    ['Node UUID', m.node_uuid, true],
+                    ['Last Updated', m.last_updated, true]
+                ];
+
+                body.innerHTML = `<div class="meta-grid">${
+                    fields.map(([label, val, isMono]) => `
+                        <div class="meta-label">${label}</div>
+                        <div class="meta-value ${isMono ? 'mono' : ''}">${val !== null && val !== undefined && val !== '' ? escapeHtml(val) : '<span class="muted">—</span>'}</div>
+                    `).join('')
+                }</div>`;
+            } catch (err) {
+                body.innerHTML = `<div class="status-box error" style="display:block; margin-top:0;">${escapeHtml(err.message || 'Error loading metadata.')}</div>`;
+            }
+        }
+
+        // Open Edit device metadata modal and pre-fill with current DB values if available
+        async function handleEditMetadata(btn) {
+            const nodeId = btn.getAttribute('data-node-id');
+            const deviceId = btn.getAttribute('data-device-id');
+            const fallbackName = btn.getAttribute('data-device-name') || '';
+            document.querySelectorAll('.context-menu.open').forEach(m => m.classList.remove('open'));
+
+            const form = document.getElementById('editMetadataForm');
+            const loading = document.getElementById('editMetadataLoading');
+            const statusBox = document.getElementById('editMetadataStatus');
+
+            form.reset();
+            statusBox.style.display = 'none';
+            document.getElementById('editNodeId').value = nodeId;
+            document.getElementById('editDeviceId').value = deviceId;
+            document.getElementById('editDeviceName').value = fallbackName;
+
+            loading.style.display = 'block';
+            openModal('editMetadataModal');
+
+            try {
+                const res = await fetch(`/api/devices/${encodeURIComponent(nodeId)}/metadata`);
+                const data = await res.json();
+                if (res.ok) {
+                    if (data.deviceId) {
+                        document.getElementById('editDeviceId').value = data.deviceId;
+                    }
+                    if (data.metadata) {
+                        const m = data.metadata;
+                        document.getElementById('editDeviceName').value = m.device_name ?? fallbackName;
+                        document.getElementById('editBuildingName').value = m.building_name ?? '';
+                        document.getElementById('editRoomName').value = m.room_name ?? '';
+                        document.getElementById('editLocationDetail').value = m.location_detail ?? '';
+                        document.getElementById('editGpsLat').value = m.gps_lat ?? '';
+                        document.getElementById('editGpsLon').value = m.gps_lon ?? '';
+                    }
+                }
+            } catch {
+                // Ignore pre-fill fetch errors so the user can still enter metadata manually
+            } finally {
+                loading.style.display = 'none';
+            }
+        }
+
+        // Submit edited device metadata to publish via MQTT
+        document.getElementById('editMetadataForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const nodeId = document.getElementById('editNodeId').value;
+            const saveBtn = document.getElementById('saveMetadataBtn');
+            const statusBox = document.getElementById('editMetadataStatus');
+            const devicesStatus = document.getElementById('devicesStatus');
+
+            saveBtn.disabled = true;
+            saveBtn.innerText = 'Publishing...';
+            statusBox.style.display = 'none';
+
+            const latVal = document.getElementById('editGpsLat').value;
+            const lonVal = document.getElementById('editGpsLon').value;
+
+            const payload = {
+                device_name: document.getElementById('editDeviceName').value,
+                building_name: document.getElementById('editBuildingName').value,
+                room_name: document.getElementById('editRoomName').value,
+                location_detail: document.getElementById('editLocationDetail').value,
+                gps_lat: latVal !== '' ? parseFloat(latVal) : null,
+                gps_lon: lonVal !== '' ? parseFloat(lonVal) : null
+            };
+
+            try {
+                const res = await fetch(`/api/devices/${encodeURIComponent(nodeId)}/metadata`, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                const data = await res.json();
+
+                if (res.ok) {
+                    closeModal('editMetadataModal');
+                    devicesStatus.style.display = 'block';
+                    devicesStatus.className = 'status-box success';
+                    devicesStatus.innerText = `Updated metadata published via MQTT for node ${nodeId}.`;
+                } else {
+                    statusBox.style.display = 'block';
+                    statusBox.className = 'status-box error';
+                    statusBox.innerText = `Error: ${data.error} ${data.details ? '(' + data.details + ')' : ''}`;
+                }
+            } catch (err) {
+                statusBox.style.display = 'block';
+                statusBox.className = 'status-box error';
+                statusBox.innerText = 'Network error while publishing metadata.';
+            } finally {
+                saveBtn.disabled = false;
+                saveBtn.innerText = 'Save & Publish';
+            }
+        });
 
         async function handleDecommission(btn) {
             const nodeId = btn.getAttribute('data-node-id');

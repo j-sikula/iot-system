@@ -965,3 +965,10 @@ async function handleForceDelete(btn) {
 }
 
 ```
+
+# Prompt
+Gemini 4 Neon 16. 12. 2026 "Add option View device metadata to context menu, it will fetch data from DB using postgrest api https://api.iot-system.dynv6.net/device_metadata (add query to the url to find exact device_id)
+Add option edit device metadata, which will take data from inputs and publish them using mqtt in the same way as during commissioning (name of keys in mqtt payload is same as name of columns in DB). 
+Provide whole modified index.html and api.ts" Provided api.ts and index.html from commit 4432cc4906a9f186e60834f133700675bc359688
+
+Returned whole api.ts and index.html in commit
