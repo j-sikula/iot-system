@@ -10,8 +10,8 @@ RETURNS TRIGGER AS $$
 BEGIN
     UPDATE device_metadata
     SET
-        fabric_uuid     = COALESCE(NEW.fabric_uuid, fabric_uuid), -- if the new value is NULL, keep the existing value
-        node_uuid       = COALESCE(NEW.node_uuid, node_uuid),
+        fabric_id     = COALESCE(NEW.fabric_id, fabric_id), -- if the new value is NULL, keep the existing value
+        node_id       = COALESCE(NEW.node_id, node_id),
         building_name   = COALESCE(NEW.building_name, building_name),
         room_name       = COALESCE(NEW.room_name, room_name),
         location_detail = COALESCE(NEW.location_detail, location_detail),

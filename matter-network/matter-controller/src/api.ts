@@ -21,8 +21,8 @@ async function getDefaultFabric(serverNode: ServerNode) {
     return fabricAuthority.defaultFabric({ adminFabricLabel: "IEQ Pi Bridge" });
 }
 
-function buildDeviceUuid(fabricUUID: bigint, nodeUUID: bigint): string {
-    return `${fabricUUID.toString(16)}-${nodeUUID.toString(16)}`;
+function buildDeviceUuid(fabricID: bigint, nodeID: bigint): string {
+    return `${fabricID.toString(16)}-${nodeID.toString(16)}`;
 }
 
 // Extracted commissioning function
@@ -54,7 +54,7 @@ async function commissionSensor(serverNode: ServerNode, passcode: number, shortD
     const globalFabricId = fabric.config.globalId;
     const nodeId = peer.state.commissioning.peerAddress?.nodeId;
 
-    return { peer, nodeUUID: nodeId, fabricUUID: globalFabricId };
+    return { peer, nodeID: nodeId, fabricID: globalFabricId };
 }
 
 // Removes this controller's fabric from an online node and deletes it from serverNode.peers
@@ -138,7 +138,7 @@ export function startWebServer(serverNode: ServerNode, port: number = 3000) {
     app.get("/api/devices", async (req, res) => {
         try {
             const fabric = await getDefaultFabric(serverNode);
-            const fabricUUID = fabric.config.globalId;
+            const fabricID = fabric.config.globalId;
 
             const devices = [];
             for (const peer of serverNode.peers) {
@@ -151,7 +151,7 @@ export function startWebServer(serverNode: ServerNode, port: number = 3000) {
                     id: peer.id,
                     nodeId: nodeId.toString(),
                     nodeIdHex: nodeId.toString(16),
-                    deviceId: buildDeviceUuid(fabricUUID, BigInt(nodeId)),
+                    deviceId: buildDeviceUuid(fabricID, BigInt(nodeId)),
                     online: Boolean(peer.lifecycle.isOnline),
                     nodeLabel: basicInfo?.nodeLabel || null,
                     productName: basicInfo?.productName || null,
@@ -168,17 +168,17 @@ export function startWebServer(serverNode: ServerNode, port: number = 3000) {
     // GET Endpoint: Fetches device metadata from PostgREST API by exact device_id
     app.get("/api/devices/:nodeId/metadata", async (req, res) => {
         const { nodeId } = req.params;
-        let nodeUUID: bigint;
+        let nodeID: bigint;
         try {
-            nodeUUID = BigInt(nodeId);
+            nodeID = BigInt(nodeId);
         } catch {
             return res.status(400).json({ error: `Invalid Node ID: ${nodeId}` });
         }
 
         try {
             const fabric = await getDefaultFabric(serverNode);
-            const fabricUUID = fabric.config.globalId;
-            const deviceUuid = buildDeviceUuid(fabricUUID, nodeUUID);
+            const fabricID = fabric.config.globalId;
+            const deviceUuid = buildDeviceUuid(fabricID, nodeID);
 
             const queryUrl = `${POSTGREST_METADATA_URL}?device_id=eq.${encodeURIComponent(deviceUuid)}`;
             const response = await fetch(queryUrl, {
@@ -206,9 +206,9 @@ export function startWebServer(serverNode: ServerNode, port: number = 3000) {
     // PUT Endpoint: Publishes updated device metadata to MQTT using the same format as commissioning
     app.put("/api/devices/:nodeId/metadata", async (req, res) => {
         const { nodeId } = req.params;
-        let nodeUUID: bigint;
+        let nodeID: bigint;
         try {
-            nodeUUID = BigInt(nodeId);
+            nodeID = BigInt(nodeId);
         } catch {
             return res.status(400).json({ error: `Invalid Node ID: ${nodeId}` });
         }
@@ -224,8 +224,8 @@ export function startWebServer(serverNode: ServerNode, port: number = 3000) {
 
         try {
             const fabric = await getDefaultFabric(serverNode);
-            const fabricUUID = fabric.config.globalId;
-            const deviceUuid = buildDeviceUuid(fabricUUID, nodeUUID);
+            const fabricID = fabric.config.globalId;
+            const deviceUuid = buildDeviceUuid(fabricID, nodeID);
 
             const parseCoord = (val: any): number | null => {
                 if (val === null || val === undefined || val === "") return null;
@@ -235,8 +235,8 @@ export function startWebServer(serverNode: ServerNode, port: number = 3000) {
 
             const payload: Record<string, any> = {
                 device_id: deviceUuid,
-                fabric_uuid: fabricUUID.toString(),
-                node_uuid: nodeUUID.toString(),
+                fabric_id: fabricID.toString(),
+                node_id: nodeID.toString(),
                 building_name: building_name ?? null,
                 room_name: room_name ?? null,
                 location_detail: location_detail ?? null,
@@ -299,7 +299,7 @@ export function startWebServer(serverNode: ServerNode, port: number = 3000) {
 
             const pairingData = ManualPairingCodeCodec.decode(pairingCode);
 
-            const { peer, nodeUUID, fabricUUID } = await commissionSensor(
+            const { peer, nodeID, fabricID } = await commissionSensor(
                 serverNode,
                 pairingData.passcode,
                 pairingData.shortDiscriminator
@@ -310,15 +310,15 @@ export function startWebServer(serverNode: ServerNode, port: number = 3000) {
             const basicInfo = peer.maybeStateOf(BasicInformationClient);
             const deviceName = basicInfo?.nodeLabel || basicInfo?.productName || "Unknown Device";
 
-            const deviceUuid = `${fabricUUID.toString(16)}-${nodeUUID?.toString(16)}`;
+            const deviceUuid = `${fabricID.toString(16)}-${nodeID?.toString(16)}`;
 
             console.log(`Paired Device UUID: ${deviceUuid}`);
 
             // TODO: Execute PostgreSQL insertion function here
             const payload: Record<string, any> = {
                 device_id: deviceUuid,
-                fabric_uuid: fabricUUID?.toString(),
-                node_uuid: nodeUUID?.toString(),
+                fabric_id: fabricID?.toString(),
+                node_id: nodeID?.toString(),
                 building_name: building,
                 room_name: room,
                 location_detail: detail,
@@ -333,7 +333,7 @@ export function startWebServer(serverNode: ServerNode, port: number = 3000) {
                 console.error("Failed to publish metadata to MQTT:", err);
             });
 
-            res.json({ success: true, nodeId: nodeUUID?.toString(), fabricId: fabricUUID?.toString() });
+            res.json({ success: true, nodeId: nodeID?.toString(), fabricId: fabricID?.toString() });
 
         } catch (error: any) {
             console.error("Commissioning failed:", error);
