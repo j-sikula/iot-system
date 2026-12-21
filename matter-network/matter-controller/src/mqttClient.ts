@@ -40,7 +40,7 @@ export function initMqttClient(mqttPassword: string): MqttClient {
 export function publishToTopic(
     topic: string,
     payload: Record<string, unknown> | string,
-    options: IClientPublishOptions = { qos: 0 }
+    options: IClientPublishOptions = { qos: 1 }
 ): Promise<void> {
     return new Promise((resolve, reject) => {
         if (!client) {

@@ -25,21 +25,22 @@ source ~/.bashrc
 
 Create certificate using dynv6.net
 https://github.com/acmesh-official/acme.sh/wiki/dnsapi2#dns_dynv6
-```
+
+```bash
 export DYNV6_TOKEN="your_api_token"
-acme.sh --issue --dns dns_dynv6 -d your-pc.dynv6.net
+acme.sh --issue --dns dns_dynv6 -d iot-system.dynv6.net
 ```
 
 Create a dedicated directory for your certificates that Mosquitto can read.
 
-```
+```bash
 sudo mkdir -p /etc/mosquitto/certs
 sudo chown mosquitto:mosquitto /etc/mosquitto/certs
 ```
 
 Install the Certificates:Terminal.Use acme.sh to install the certificates into your new directory. This command also configures acme.sh to automatically restart Mosquitto and grant permissions for Mosquitto whenever the certificate renews in the future.
-```
-acme.sh --install-cert -d your-pc.dynv6.net \
+```bash
+acme.sh --install-cert -d iot-system.dynv6.net \
   --cert-file /etc/mosquitto/certs/cert.pem \
   --key-file /etc/mosquitto/certs/privkey.pem \
   --fullchain-file /etc/mosquitto/certs/fullchain.pem \
