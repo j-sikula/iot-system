@@ -971,4 +971,134 @@ Gemini 4 Neon 16. 12. 2026 "Add option View device metadata to context menu, it 
 Add option edit device metadata, which will take data from inputs and publish them using mqtt in the same way as during commissioning (name of keys in mqtt payload is same as name of columns in DB). 
 Provide whole modified index.html and api.ts" Provided api.ts and index.html from commit 4432cc4906a9f186e60834f133700675bc359688
 
-Returned whole api.ts and index.html in commit
+Returned whole api.ts and index.html in commit 7f7cadc35f72d7d726c545e5ce6f23e9120e1883
+
+# Prompt
+Gemini Neon 21.12. "I have a security problem, in my matter controller running on raspberry pi I have a http web page running on express.js for commissioning and removing fabric, but it is without La and accessible in local network via port 3000 without any login and tls. How to resolve this security problem? I don’t want to expose it to the public internet and still I want to make it user friendly."
+
+To secure your Express.js Matter controller UI without exposing it to the public internet, separate the problem into three layers: **isolating Express**, **adding trusted local TLS**, and **adding lightweight authentication**.
+
+### 1. Lock Down Express to Localhost
+
+First, stop Express from listening on all network interfaces (`0.0.0.0`). Bind it strictly to `127.0.0.1` so nothing on the LAN can bypass your reverse proxy or hit port 3000 directly.
+
+```javascript
+// In your Express entry point
+app.listen(3000, '127.0.0.1', () => {
+  console.log('Matter UI listening locally on 127.0.0.1:3000');
+});
+
+```
+
+*Verification:* Run `ss -tulpn | grep 3000` on the Pi and confirm the local address shows `127.0.0.1:3000` instead of `*:3000` or `0.0.0.0:3000`.
+
+---
+
+### 2. Add Trusted Local TLS (No Browser Warnings)
+
+Self-signed certificates ruin user-friendliness because browsers throw full-screen security warnings. Choose one of these two approaches depending on your network setup:
+
+| Approach | Best For | User Experience |
+| --- | --- | --- |
+| **Reverse Proxy (Caddy/NGINX) + DNS-01** | Any LAN device (phones, laptops, guests) without installing extra apps | Seamless. Real Let's Encrypt HTTPS cert on a local IP; zero warnings. |
+| **Tailscale (`tailscale serve`)** | Personal/admin access with zero domain or certificate management | Seamless on devices with Tailscale. Automatic HTTPS + WireGuard encryption. |
+
+#### Option A: Caddy + Let's Encrypt DNS-01 (Best for pure LAN)
+
+You do **not** need to open ports 80 or 443 on your router.
+
+1. Point an `A` record on a domain you control (e.g., `matter.yourdomain.com`) to your Pi's static LAN IP (e.g., `192.168.1.50`).
+2. Run **Caddy** (or NGINX + Certbot) on the Pi using the **DNS-01 challenge** (via your DNS provider's API, such as Cloudflare). Let's Encrypt verifies domain ownership via DNS TXT records, issuing a valid, browser-trusted TLS certificate without ever connecting to your Pi.
+3. Proxy `[https://matter.yourdomain.com](https://matter.yourdomain.com)` to `[http://127.0.0.1:3000](http://127.0.0.1:3000)`.
+
+#### Option B: Tailscale Serve (Easiest setup)
+
+If only your own devices need to commission/remove fabrics:
+
+1. Install Tailscale on the Pi and your client devices.
+2. Enable **MagicDNS** and **HTTPS Certificates** in the Tailscale admin console.
+3. Run `sudo tailscale serve --bg 3000`.
+Tailscale automatically provisions a valid TLS cert for `https://<pi-hostname>.<tailnet>.ts.net`, proxies it to `127.0.0.1:3000`, and restricts access strictly to your tailnet—completely invisible to the LAN and the internet.
+
+*(If your network is completely air-gapped with no internet access at all, use `mkcert` or `step-ca` to run a local CA, though you will need to install the root certificate on every client device.)*
+
+---
+
+### 3. Add User-Friendly Authentication
+
+Avoid HTTP Basic Auth if you want a clean UI—browsers cache credentials awkwardly and don't offer a proper logout flow.
+
+* **Session-Based Login in Express (Recommended for Option A):**
+Add a single `/login` page backed by `express-session` and a hashed password (using `argon2` or `bcrypt`) stored in an environment variable or `.env` file.
+* Set cookie flags: `httpOnly: true`, `secure: true`, `sameSite: 'strict'`.
+* Set `app.set('trust proxy', 1)` in Express so `secure: true` works behind Caddy/NGINX.
+* Protect all commissioning/fabric-removal routes with a simple `requireAuth` middleware.
+
+
+* **Identity-Based Auth (If using Option B):**
+Tailscale already authenticates the user at the network layer. You can optionally enforce Tailscale ACLs so only specific devices/users can reach port 443 on the Pi, eliminating the need for a separate login form altogether.
+
+---
+
+### 4. Quick Hardening Checklist
+
+* **Firewall (`ufw`):** Allow only SSH (`22`) and HTTPS (`443`), and deny everything else incoming (`sudo ufw default deny incoming`).
+* **Rate Limiting & Headers:** Add `helmet` and `express-rate-limit` to your Express app to block brute-force login attempts and mitigate CSRF/XSS on commissioning endpoints.
+* **CSRF Protection:** Since removing a Matter fabric is a destructive action, ensure state-changing endpoints use `POST`/`DELETE` (never `GET`) and rely on `SameSite=Strict` cookies or a CSRF token.
+
+Prompt "And what about keeping it local and access the website only via ssh? Is it possible? It would be easiest and secure way, wouldn’t it?"
+
+Yes—using **SSH local port forwarding** (`ssh -L`) is completely possible and is the simplest, most secure way to access a localhost-only web UI if you are the primary user.
+
+Because SSH handles both **encryption in transit** and **authentication**, you don't need a reverse proxy, TLS certificates, or an Express login system. The only trade-off is user-friendliness on mobile devices or for non-technical users, since anyone accessing the page must open an SSH tunnel first.
+
+### How to Set It Up
+
+1. **Bind Express strictly to localhost on the Raspberry Pi**
+Ensure your Express app only listens on `127.0.0.1` so no device on the LAN can reach port 3000 directly:
+```javascript
+app.listen(3000, '127.0.0.1', () => {
+  console.log('Matter UI listening locally on 127.0.0.1:3000');
+});
+
+```
+
+
+*Verification:* Run `ss -tulpn | grep 3000` on the Pi and confirm it shows `127.0.0.1:3000` (not `0.0.0.0:3000` or `*:3000`). Trying to open `http://<pi-ip>:3000` from another device should now fail.
+2. **Open the SSH tunnel from your computer**
+Run the following command in your terminal (replace `<user>` and `<pi-ip>` with your Pi's username and IP address):
+```bash
+ssh -N -L 127.0.0.1:3000:127.0.0.1:3000 <user>@<pi-ip>
+
+```
+
+
+* `-N` tells SSH not to open an interactive shell—just hold the tunnel open.
+* `-L 127.0.0.1:3000:127.0.0.1:3000` maps port `3000` on your computer's loopback interface to port `3000` on the Pi's loopback interface.
+
+
+*Verification:* Open `http://localhost:3000` in your browser. Your Matter controller UI should load normally, while all traffic between your computer and the Pi is encrypted over SSH. Press `Ctrl+C` in the terminal to close the tunnel when you're done.
+3. **Make it user-friendly with an SSH config alias**
+Instead of typing the full command every time, add an entry to `~/.ssh/config` on your computer:
+```text
+Host matter-ui
+    HostName <pi-ip>
+    User <user>
+    LocalForward 127.0.0.1:3000 127.0.0.1:3000
+    RequestTTY no
+
+```
+
+
+Now you only need to run:
+```bash
+ssh -N matter-ui
+
+```
+
+
+*Verification:* Run `ssh -N matter-ui` and refresh `http://localhost:3000` in your browser to confirm the shortcut opens the tunnel immediately.
+
+### One Security Detail to Check
+
+Since SSH is now the only gatekeeper to your Matter controller, make sure you are using **SSH key authentication** rather than a password. If you want to lock it down further, you can restrict forwarding in `/etc/ssh/sshd_config` on the Pi so SSH only permits tunneling to that specific port (`PermitOpen 127.0.0.1:3000`).

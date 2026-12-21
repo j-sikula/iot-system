@@ -1,5 +1,12 @@
 Using `matter.js` library - creates Matter controller (accept new devices) and Matter bridge to MQTT
 
+## Usage
+Web page control runs on localhost, for access from different computer use ssh local port forwarding:
+```bash
+ssh -N -L 127.0.0.1:3000:127.0.0.1:3000 <user>@<pi-ip>
+```
+and than open [http://localhost:3000](http://localhost:3000)
+
 ## Get started
 
 Install dependencies
