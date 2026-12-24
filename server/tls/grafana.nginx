@@ -22,8 +22,8 @@ server {
     ssl_ciphers HIGH:!aNULL:!MD5;
 
     location / {
-        # Forward traffic to Grafana's local port
-        proxy_pass http://localhost:3030/;
+        # Forward traffic to Grafana's local IPv4 port
+        proxy_pass http://127.0.0.1:3030;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -32,7 +32,7 @@ server {
 
     # Required for Grafana Live (WebSockets)
     location /api/live/ {
-        proxy_pass http://localhost:3030/;
+        proxy_pass http://127.0.0.1:3030;
         proxy_http_version 1.1;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection "upgrade";

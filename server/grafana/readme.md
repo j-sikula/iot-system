@@ -3,6 +3,8 @@
 
 ## Install
 
+https://grafana.com/docs/grafana/latest/setup-grafana/installation/debian/#2-start-the-server
+
 ```bash
 sudo systemctl daemon-reload
 sudo systemctl start grafana-server

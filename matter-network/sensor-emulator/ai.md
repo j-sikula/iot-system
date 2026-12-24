@@ -254,3 +254,178 @@ import process from "node:process";
 
 ```
 
+# Prompt
+Gemini Neon "Create an emulator of the co2 sensor using matter.js, which will test limits of a bridge in a way, that it will update values in series (1,2,3,...) to be able to detect loss of update, use constant, which corresponds to average throughput (number of devices times messages per minute), which can be changed to identify limit." Added sensor-emulator/index.ts
+
+This updated `index.ts` replaces the random values and fixed interval from your original script with a throughput-driven, round-robin stress tester. Each endpoint increments its own sequence (`1, 2, 3, ...`) so you can detect dropped updates on the bridge side by checking for gaps.
+
+```ts
+import { Endpoint, ServerNode, VendorId } from "@matter/main";
+import { AirQualitySensorDevice } from "@matter/main/devices/air-quality-sensor";
+import { CarbonDioxideConcentrationMeasurementServer } from "@matter/main/behaviors/carbon-dioxide-concentration-measurement";
+import { FixedLabelServer } from "@matter/main/behaviors/fixed-label";
+import { AirQuality } from "@matter/main/clusters/air-quality";
+import { CarbonDioxideConcentrationMeasurement } from "@matter/main/clusters/carbon-dioxide-concentration-measurement";
+import { ConcentrationMeasurement } from "@matter/main/clusters/concentration-measurement";
+import { AirQualityServer } from "@matter/main/behaviors";
+
+// --- Load Testing Configuration ---
+const ENDPOINT_COUNT = 8;
+
+// Average throughput across ALL endpoints (endpoints * messages per minute per endpoint).
+// Increase this value to find the bridge's limit.
+const TARGET_THROUGHPUT_MSG_PER_MIN = 120;
+
+// Derived pacing: time between individual endpoint updates (round-robin)
+const TICK_INTERVAL_MS = 60_000 / TARGET_THROUGHPUT_MSG_PER_MIN;
+
+// Max exact integer for Matter's single-precision float (2^24)
+const MAX_SEQUENCE_VALUE = 16_777_216;
+
+const Co2SensorEndpointType = AirQualitySensorDevice.with(
+    AirQualityServer.with(
+        AirQuality.Feature.Fair,
+        AirQuality.Feature.Moderate,
+        AirQuality.Feature.VeryPoor,
+        AirQuality.Feature.ExtremelyPoor,
+    ),
+    CarbonDioxideConcentrationMeasurementServer.with(
+        CarbonDioxideConcentrationMeasurement.Feature.NumericMeasurement,
+    ),
+    FixedLabelServer,
+);
+
+interface SensorChannel {
+    label: string;
+    endpoint: Endpoint<typeof Co2SensorEndpointType>;
+    sequence: number;
+}
+
+async function main() {
+    const server = await ServerNode.create({
+        id: "co2-stress-emulator-node",
+        network: {
+            port: 5540,
+        },
+        commissioning: {
+            passcode: 20202021,
+            discriminator: 3840,
+        },
+        productDescription: {
+            name: "CO2 Stress Test Emulator",
+            deviceType: AirQualitySensorDevice.deviceType,
+        },
+        basicInformation: {
+            vendorName: "Matter Emulator",
+            vendorId: VendorId(0xfff1),
+            nodeLabel: `CO2 ${ENDPOINT_COUNT}-Channel Stress Emulator`,
+            productName: "CO2 Stress Test Device",
+            productLabel: "CO2 Stress Test Device",
+            productId: 0x8001,
+            serialNumber: "co2-stress-0001",
+        },
+    });
+
+    const channels: SensorChannel[] = [];
+
+    for (let i = 1; i <= ENDPOINT_COUNT; i++) {
+        const label = `measurement${i}`;
+
+        const endpoint = new Endpoint(Co2SensorEndpointType, {
+            id: label,
+            fixedLabel: {
+                labelList: [{ label: "name", value: label }],
+            },
+            airQuality: {
+                airQuality: AirQuality.AirQualityEnum.Good,
+            },
+            carbonDioxideConcentrationMeasurement: {
+                measuredValue: 0,
+                minMeasuredValue: 0,
+                maxMeasuredValue: MAX_SEQUENCE_VALUE,
+                measurementUnit: ConcentrationMeasurement.MeasurementUnit.Ppm,
+                measurementMedium: ConcentrationMeasurement.MeasurementMedium.Air,
+            },
+        });
+
+        await server.add(endpoint);
+        channels.push({ label, endpoint, sequence: 0 });
+    }
+
+    await server.start();
+
+    const perEndpointRate = (TARGET_THROUGHPUT_MSG_PER_MIN / ENDPOINT_COUNT).toFixed(2);
+    console.log("CO2 Stress Test Emulator is online.");
+    console.log(`Endpoints: ${ENDPOINT_COUNT} | Target throughput: ${TARGET_THROUGHPUT_MSG_PER_MIN} msg/min (${perEndpointRate} msg/min per endpoint)`);
+    console.log(`Round-robin tick interval: ${TICK_INTERVAL_MS.toFixed(2)} ms`);
+    console.log("Manual pairing code:", server.state.commissioning.pairingCodes.manualPairingCode);
+    console.log("QR pairing code:", server.state.commissioning.pairingCodes.qrPairingCode);
+
+    let nextChannelIndex = 0;
+    let totalSent = 0;
+    let isRunning = true;
+    let nextTickTime = performance.now();
+
+    // Drift-compensated loop to maintain accurate average throughput under load
+    const runLoop = async () => {
+        while (isRunning) {
+            const channel = channels[nextChannelIndex];
+            nextChannelIndex = (nextChannelIndex + 1) % channels.length;
+
+            channel.sequence += 1;
+            totalSent += 1;
+
+            try {
+                await channel.endpoint.set({
+                    carbonDioxideConcentrationMeasurement: {
+                        measuredValue: channel.sequence,
+                    },
+                });
+            } catch (err) {
+                console.error(`[${new Date().toISOString()}] Failed to update ${channel.label} (seq=${channel.sequence}):`, err);
+            }
+
+            if (totalSent % ENDPOINT_COUNT === 0) {
+                console.log(
+                    `[${new Date().toISOString()}] Total sent: ${totalSent} | Last cycle seq=${channel.sequence}`,
+                );
+            }
+
+            nextTickTime += TICK_INTERVAL_MS;
+            const delay = nextTickTime - performance.now();
+            if (delay > 0) {
+                await new Promise((resolve) => setTimeout(resolve, delay));
+            } else if (delay < -5000) {
+                // Prevent runaway catch-up if the event loop falls significantly behind
+                console.warn(`[${new Date().toISOString()}] Falling behind target throughput by ${Math.abs(delay).toFixed(0)} ms`);
+                nextTickTime = performance.now();
+            }
+        }
+    };
+
+    runLoop();
+
+    const shutdown = async () => {
+        isRunning = false;
+        await server.close();
+        process.exit(0);
+    };
+
+    process.on("SIGINT", shutdown);
+    process.on("SIGTERM", shutdown);
+}
+
+main().catch((err) => {
+    console.error(err);
+    process.exit(1);
+});
+
+```
+
+### Key Changes
+
+* **Throughput Constant (`TARGET_THROUGHPUT_MSG_PER_MIN`):** Directly sets the total messages per minute across all endpoints ($\text{endpoints} \times \text{messages per minute per endpoint}$). Adjusting this single constant scales the load without needing to recalculate intervals.
+* **Round-Robin Pacing:** Instead of updating all endpoints in a single burst (which creates artificial spikes), the loop sends one update every `60_000 / TARGET_THROUGHPUT_MSG_PER_MIN` ms, cycling through `measurement1` to `measurement8`.
+* **Per-Endpoint Sequence (`1, 2, 3, ...`):** Each endpoint tracks its own counter. On the bridge side, any gap where `receivedValue !== previousValue + 1` indicates dropped updates.
+* **Removed `airQuality` Updates:** Only `measuredValue` is updated per tick so each tick generates a single attribute change rather than two.
+* **Raised `maxMeasuredValue`:** Increased from `5000` to `16_777_216` ($2^{24}$, the highest exact integer for Matter's single-precision float) so long-running tests don't hit cluster validation errors.

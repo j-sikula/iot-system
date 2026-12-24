@@ -9,6 +9,14 @@ and than open [http://localhost:3000](http://localhost:3000)
 
 ## Get started
 
+Install Node.js, for example using nodesource (it can be updated using sudo apt update)
+```bash
+sudo apt-get install -y curl
+curl -fsSL https://deb.nodesource.com/setup_26.x | sudo -E bash -
+sudo apt-get install -y nodejs
+node -v
+```
+
 Install dependencies
 ```bash
 npm install
