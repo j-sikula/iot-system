@@ -33,10 +33,7 @@ Run Matter controller script
 npx tsx --env-file=.env src/index.ts
 ```
 
-Run emulator of CO2 sensor
-```bash
-npx tsx src/sensor_emulator.ts
-```
+
 
 ### Running using `systemd`
 

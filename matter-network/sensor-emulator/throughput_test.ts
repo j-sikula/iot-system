@@ -10,17 +10,15 @@ import { AirQualityServer } from "@matter/main/behaviors";
 // --- Load Testing Configuration ---
 const ENDPOINT_COUNT = 200;
 
-// Average throughput across ALL endpoints (endpoints * messages per minute per endpoint).
-// Increase this value to find the bridge's limit.
-const TARGET_THROUGHPUT_MSG_PER_MIN = 50000;
+// Total average throughput across the entire node (all endpoints combined)
+const TARGET_THROUGHPUT_MSG_PER_MIN = 100000;
 
-const BATCH_SIZE = 10; // update 10 endpoints per tick
-const TICK_INTERVAL_MS = (60_000 / TARGET_THROUGHPUT_MSG_PER_MIN) * BATCH_SIZE;
+// Interval per endpoint, divided by ENDPOINT_COUNT for round-robin pacing (= 60_000 / TARGET_THROUGHPUT_MSG_PER_MIN)
+const PER_ENDPOINT_INTERVAL_MS = (60_000 * ENDPOINT_COUNT) / TARGET_THROUGHPUT_MSG_PER_MIN;
+const TICK_INTERVAL_MS = PER_ENDPOINT_INTERVAL_MS / ENDPOINT_COUNT;
 
 // Max exact integer for Matter's single-precision float (2^24)
 const MAX_SEQUENCE_VALUE = 16_777_216;
-
-// view https://api.iot-system.dynv6.net/ieq_readings?order=co2.asc&device_id=eq.4a567f7c80f0138c-3453ebe50b452133
 
 const Co2SensorEndpointType = AirQualitySensorDevice.with(
     AirQualityServer.with(
@@ -38,18 +36,24 @@ const Co2SensorEndpointType = AirQualitySensorDevice.with(
 interface SensorChannel {
     label: string;
     endpoint: Endpoint<typeof Co2SensorEndpointType>;
-    sequence: number;
+}
+
+// Global sequential counter shared across all endpoints (like a static variable in C)
+let globalSequence = 0;
+
+function nextSequence(): number {
+    globalSequence += 1;
+    return globalSequence;
 }
 
 async function main() {
-
     const server = await ServerNode.create({
         id: "co2-stress-emulator-node",
         network: {
             port: 5540,
         },
         commissioning: {
-            passcode: 20202022,
+            passcode: 20202021,
             discriminator: 3840,
         },
         productDescription: {
@@ -58,12 +62,12 @@ async function main() {
         },
         basicInformation: {
             vendorName: "Matter Emulator",
-            vendorId: VendorId(0xfff2),
+            vendorId: VendorId(0xfff1),
             nodeLabel: `CO2 ${ENDPOINT_COUNT}-Channel Stress Emulator`,
-            productName: "CO2 Stress Test Device1",
-            productLabel: "CO2 Stress Test Device1",
+            productName: "CO2 Stress Test Device",
+            productLabel: "CO2 Stress Test Device",
             productId: 0x8001,
-            serialNumber: "co2-stress-0002",
+            serialNumber: "co2-stress-0001",
         },
     });
 
@@ -92,7 +96,7 @@ async function main() {
         });
 
         await server.add(endpoint);
-        channels.push({ label, endpoint, sequence: 0 });
+        channels.push({ label, endpoint });
     }
 
     await server.start();
@@ -105,45 +109,28 @@ async function main() {
     console.log("QR pairing code:", server.state.commissioning.pairingCodes.qrPairingCode);
 
     let nextChannelIndex = 0;
-    let totalSent = 0;
     let isRunning = true;
     let nextTickTime = performance.now();
 
-    // Drift-compensated loop to maintain accurate average throughput under load
-   const runLoop = async () => {
+    const runLoop = async () => {
         while (isRunning) {
-            const batchPromises: Promise<void>[] = [];
+            const channel = channels[nextChannelIndex];
+            nextChannelIndex = (nextChannelIndex + 1) % channels.length;
 
-            for (let b = 0; b < BATCH_SIZE; b++) {
-                const channel = channels[nextChannelIndex];
-                nextChannelIndex = (nextChannelIndex + 1) % channels.length;
+            const seq = nextSequence();
 
-                channel.sequence += 1;
-                totalSent += 1;
-
-                const seq = channel.sequence;
-                batchPromises.push(
-                    channel.endpoint
-                        .set({
-                            carbonDioxideConcentrationMeasurement: {
-                                measuredValue: seq,
-                            },
-                        })
-                        .catch((err) => {
-                            console.error(
-                                `[${new Date().toISOString()}] Failed to update ${channel.label} (seq=${seq}):`,
-                                err,
-                            );
-                        }),
-                );
+            try {
+                await channel.endpoint.set({
+                    carbonDioxideConcentrationMeasurement: {
+                        measuredValue: seq,
+                    },
+                });
+            } catch (err) {
+                console.error(`[${new Date().toISOString()}] Failed to update ${channel.label} (seq=${seq}):`, err);
             }
 
-            await Promise.all(batchPromises);
-
-            if (totalSent % ENDPOINT_COUNT < BATCH_SIZE) {
-                console.log(
-                    `[${new Date().toISOString()}] Total sent: ${totalSent} | Target: ${TARGET_THROUGHPUT_MSG_PER_MIN} msg/min`,
-                );
+            if (seq % ENDPOINT_COUNT === 0) {
+                console.log(`[${new Date().toISOString()}] Sent seq=${seq}`);
             }
 
             nextTickTime += TICK_INTERVAL_MS;
