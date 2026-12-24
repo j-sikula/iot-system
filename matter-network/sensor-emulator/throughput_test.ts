@@ -8,10 +8,10 @@ import { ConcentrationMeasurement } from "@matter/main/clusters/concentration-me
 import { AirQualityServer } from "@matter/main/behaviors";
 
 // --- Load Testing Configuration ---
-const ENDPOINT_COUNT = 200;
+const ENDPOINT_COUNT = 400;
 
 // Total average throughput across the entire node (all endpoints combined)
-const TARGET_THROUGHPUT_MSG_PER_MIN = 100000;
+const TARGET_THROUGHPUT_MSG_PER_MIN = 200000;
 
 // Interval per endpoint, divided by ENDPOINT_COUNT for round-robin pacing (= 60_000 / TARGET_THROUGHPUT_MSG_PER_MIN)
 const PER_ENDPOINT_INTERVAL_MS = (60_000 * ENDPOINT_COUNT) / TARGET_THROUGHPUT_MSG_PER_MIN;
@@ -71,7 +71,7 @@ async function main() {
         },
     });
 
-    await server.erase();
+    await server.erase();   // Erase any existing persistent state to start fresh, especially when manually removed due to high load.
 
     const channels: SensorChannel[] = [];
 

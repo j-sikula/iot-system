@@ -15,6 +15,14 @@ Testing SQL commands
       20226 |           20226 |    20226 |       0 |         0.00 |             101130
 ```
 
+200,000 messages/min 4a567f7c80f0138c-3454fba15cb8f5f5
+
+```sql
+ total_rows | unique_received | expected | missing | loss_percent | actual_msg_per_min 
+------------+-----------------+----------+---------+--------------+--------------------
+      58076 |           58076 |    91676 |   33600 |        36.65 |             129058
+```
+
 ```sql
 SELECT
     COUNT(*) AS total_rows,
@@ -35,12 +43,12 @@ SELECT
         )::numeric
     ) AS actual_msg_per_min
 FROM ieq_readings
-WHERE device_id = '4a567f7c80f0138c-3454f7579eeaf2a0'
+WHERE device_id = '4a567f7c80f0138c-3454fba15cb8f5f5'
   AND co2 > 0
   AND time > (
           SELECT MIN(time) + INTERVAL '10 seconds'
           FROM ieq_readings
-          WHERE device_id = '4a567f7c80f0138c-3454f7579eeaf2a0'
+          WHERE device_id = '4a567f7c80f0138c-3454fba15cb8f5f5'
       );
 ```
 
